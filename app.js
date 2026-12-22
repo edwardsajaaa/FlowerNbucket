@@ -742,6 +742,7 @@
     out float vPetalBloom;
     out vec3 vNormal;
     out vec3 vWorld;
+    out vec3 vFlowerFwd;
 
     uniform vec2 uCenter;
     uniform vec2 uRadii;
@@ -757,6 +758,10 @@
     uniform float uHoverPulse;
     uniform float uIsCore;
     uniform float uSeed;
+    uniform float uWhorlScale;
+    uniform float uWhorlZ;
+    uniform float uWhorlRot;
+    uniform float uWhorlIdx;
 
     ${WORLD3D_SNIPPET}
 
@@ -797,20 +802,38 @@
       float uR = clamp(rCl / 1.08, 0.0, 1.0);
 
       // Deep conical funnel at center (-0.22 * R3 seated inside green receptacle!) curving forward
-      // into a full voluptuous 3D petal bowl (+0.34 * R3) with gently recurved/reflexed outer rim!
-      float bowlZ = (-0.22 + 0.60 * sin(pow(uR, 0.72) * 1.80)) * R3;
+      // into a full voluptuous 3D petal bowl with gently recurved/reflexed outer rim!
+      float bowlZ = (-0.22 + 0.64 * sin(pow(uR, 0.62) * 1.92)) * R3;
       float lobeWave = (sin(theta * 5.0 + uSeed * 2.0) * 0.085 + cos(theta * 10.0 - uSeed) * 0.028) * R3 * uR * uR;
       // Natural 3D blossom tilt so at 90-deg side view the 6 flowers angle organically instead of flat parallel plates!
       float tiltMag = 0.20 + 0.34 * uTilt;
+      vFlowerFwd = normalize(vec3(faceWorld2 * tiltMag, 1.0));
       float tiltPlane = dot(vec2(openX, openY), faceWorld2) * (-tiltMag);
       vec3 posOpen = vec3(openX * scaleOpen, openY * scaleOpen, bowlZ + lobeWave + tiltPlane);
 
       // Accurate 3D chalice surface normal (curves smoothly outward around the bowl!)
       vec3 radialOut = normalize(vec3(openX, openY, 0.0001));
-      float slopeZ = cos(pow(uR, 0.72) * 1.80) * 0.78;
+      float slopeZ = cos(pow(uR, 0.62) * 1.92) * 0.82;
       vec3 normOpen = normalize(vec3(-radialOut.x * slopeZ + faceWorld2.x * tiltMag * 0.6,
                                      -radialOut.y * slopeZ + faceWorld2.y * tiltMag * 0.6,
                                      1.0));
+
+      // Nested inner 3D petal whorls fill the flower chalice with plush, layered botanical volume!
+      if (uWhorlIdx > 0.5) {
+        float cr = cos(uWhorlRot);
+        float sr = sin(uWhorlRot);
+        vec2 rotOpen = vec2(openX * cr - openY * sr, openX * sr + openY * cr) * uWhorlScale;
+        float innerBowlZ = (-0.16 + 0.05 * uWhorlIdx + (0.64 + uWhorlZ) * sin(pow(uR, 0.54) * 1.72)) * R3;
+        float innerWave = (sin(theta * 5.0 + uWhorlRot * 3.0 + uSeed * 2.0) * 0.06 + cos(theta * 10.0 - uSeed) * 0.022) * R3 * uR * uR;
+        float tiltPlaneInner = dot(rotOpen, faceWorld2) * (-tiltMag);
+        posOpen = vec3(rotOpen.x * scaleOpen, rotOpen.y * scaleOpen, innerBowlZ + innerWave + tiltPlaneInner);
+
+        vec3 radIn = normalize(vec3(rotOpen.x, rotOpen.y, 0.0001));
+        float slopeIn = cos(pow(uR, 0.54) * 1.72) * (0.92 + 0.25 * uWhorlIdx);
+        normOpen = normalize(vec3(-radIn.x * slopeIn + faceWorld2.x * tiltMag * 0.6,
+                                  -radIn.y * slopeIn + faceWorld2.y * tiltMag * 0.6,
+                                  1.0));
+      }
 
       float closed = 1.0 - clamp(uPetalBloom, 0.0, 1.0);
       float c = pow(closed, 1.04);
@@ -842,8 +865,8 @@
         float belly = sin(pow(u, 0.72) * 3.14159);
         float taper = 1.0 - 0.35 * u * u;
         float nest = 1.0 + 0.09 * uLayerOffset * (1.0 - u * 0.45);
-        float domeRad = belly * taper * R3 * 0.34 * nest;
-        float domeHeight = (pow(u, 0.86) * 1.18 - 0.10) * R3;
+        float domeRad = belly * taper * R3 * 0.34 * nest * (1.0 - 0.14 * uWhorlIdx);
+        float domeHeight = (pow(u, 0.86) * 1.18 - 0.10) * R3 * (1.0 - 0.06 * uWhorlIdx);
 
         vec3 ringDir = cos(azim) * budU + sin(azim) * budV;
         // Seat base of rosebud right onto the pedicel tip
@@ -875,6 +898,7 @@
     in float vPetalBloom;
     in vec3 vNormal;
     in vec3 vWorld;
+    in vec3 vFlowerFwd;
 
     out vec4 fragColor;
 
@@ -892,6 +916,7 @@
     uniform float uWarmPulse;
     uniform float uScanWave;
     uniform float uDepthOnly;
+    uniform float uWhorlIdx;
     uniform vec3 uGlowColor;
 
     vec3 prismPalette(float t) {
@@ -997,6 +1022,18 @@
         }
 
         col += vec3(0.92, 0.86, 0.96) * uHoverPulse * (0.08 + 0.10 * coreMask);
+
+        // 7) Inner 3D Petal Whorl Volume Shading (plush depth from side angles, clean front fidelity!)
+        if (uWhorlIdx > 0.5) {
+          float bloomVis = smoothstep(0.18, 0.56, vPetalBloom);
+          float sideFactor = 1.0 - abs(dot(normalize(vFlowerFwd), V));
+          float maxWhorlA = uWhorlIdx > 1.5 ? 0.82 : 0.90;
+          float whorlAlpha = mix(0.24, maxWhorlA, smoothstep(0.08, 0.58, sideFactor));
+          float innerAO = mix(0.76, 1.05, smoothstep(0.05, 0.52, vRadial));
+          vec3 petalBlush = mix(uGlowColor, vec3(1.0, 0.82, 0.88), 0.42 + uWarmCore * 0.25);
+          col = col * innerAO * mix(vec3(1.0), vec3(1.02, 0.96, 1.0), 0.5) + petalBlush * (0.08 + fresnel * 0.22);
+          alpha *= bloomVis * whorlAlpha;
+        }
       }
 
       fragColor = vec4(clamp(col, 0.0, 1.45), alpha);
@@ -1045,19 +1082,19 @@
 
       vec3 radDir = cos(ang) * tangU + sin(ang) * tangV;
 
-      // Anchor 3D golden stamens deep inside the 3D flower funnel (-0.15 * R3) arching forward (+0.32 * R3) out of the chalice!
-      float openSpread = mix(0.15, 1.0, smoothstep(0.18, 0.95, uBloom));
-      float len = R3 * (0.24 + 0.14 * ring) * mix(0.35, 1.0, uBloom);
-      float sway = sin(uTime * 2.1 + ang * 3.0 + uSeed) * 0.002 * t * uBloom;
+      // Anchor 3D golden stamens deep inside the 3D flower funnel (-0.14 * R3) arching forward out of the chalice!
+      float openSpread = mix(0.18, 1.0, smoothstep(0.16, 0.95, uBloom));
+      float len = R3 * (0.28 + 0.18 * ring) * mix(0.38, 1.0, uBloom);
+      float sway = sin(uTime * 2.1 + ang * 3.0 + uSeed) * 0.0025 * t * uBloom;
 
-      vec3 funnelBase = center3D - normalAxis * (0.15 * R3);
+      vec3 funnelBase = center3D - normalAxis * (0.14 * R3);
       vec3 spine = funnelBase +
-                   radDir * (R3 * 0.025 * ring + pow(t, 1.55) * len * 0.52 * openSpread + sway) +
-                   normalAxis * (sin(t * 1.48) * len * 1.05);
+                   radDir * (R3 * 0.030 * ring + pow(t, 1.48) * len * 0.58 * openSpread + sway) +
+                   normalAxis * (sin(t * 1.45) * len * 1.12);
 
       vec3 rightCam = normalize(cross(uCamPos - spine, normalAxis) + vec3(0.0001));
-      float bulb = smoothstep(0.76, 0.94, t);
-      float halfW = mix(0.00085, 0.0028, bulb);
+      float bulb = smoothstep(0.74, 0.92, t);
+      float halfW = mix(0.0011, 0.0034, bulb);
 
       gl_Position = uViewProj * vec4(spine + rightCam * (aStamen.x * halfW), 1.0);
     }
@@ -1071,14 +1108,14 @@
     uniform float uHoloMix;
     uniform float uWarmPulse;
     void main() {
-      float vis = smoothstep(0.22, 0.65, vBloom);
+      float vis = smoothstep(0.20, 0.62, vBloom);
       if (vis < 0.01) discard;
-      float edge = 1.0 - smoothstep(0.30, 1.0, abs(vUv.x));
-      float isTip = smoothstep(0.74, 0.90, vUv.y);
-      vec3 stalk = vec3(0.92, 0.76, 0.42);
-      vec3 anther = mix(vec3(1.0, 0.86, 0.48), vec3(1.0, 0.72, 0.80), uWarmPulse * 0.5 + uHoloMix * 0.22);
-      vec3 col = mix(stalk * 0.85, anther * 1.25, isTip);
-      fragColor = vec4(col, edge * vis * mix(0.32, 0.88, isTip));
+      float edge = 1.0 - smoothstep(0.28, 1.0, abs(vUv.x));
+      float isTip = smoothstep(0.72, 0.88, vUv.y);
+      vec3 stalk = vec3(0.90, 0.75, 0.44);
+      vec3 anther = mix(vec3(1.0, 0.86, 0.50), vec3(1.0, 0.74, 0.82), uWarmPulse * 0.5 + uHoloMix * 0.20);
+      vec3 col = mix(stalk * 0.78, anther * 1.08, isTip);
+      fragColor = vec4(col, edge * vis * mix(0.26, 0.72, isTip));
     }
   `;
 
@@ -1491,14 +1528,14 @@
     return { vao, count: idx.length, mid };
   }
 
-  // 5) 3D Volumetric Golden Stamen Crown Mesh (24 curved filaments per flower)
-  function buildStamenCrownMesh(numFilaments = 24, segY = 6) {
+  // 5) 3D Volumetric Golden Stamen Crown Mesh (48 curved filaments in 3 lush rings per flower)
+  function buildStamenCrownMesh(numFilaments = 48, segY = 7) {
     const verts = [];
     const idx = [];
     let vBase = 0;
     for (let f = 0; f < numFilaments; f++) {
-      const ang = (f / numFilaments) * Math.PI * 2 + (f % 3) * 0.11;
-      const ring = 0.35 + ((f * 7) % 5) * 0.16;
+      const ang = (f / numFilaments) * Math.PI * 2 + (f % 3) * 0.13;
+      const ring = 0.22 + ((f * 7) % 6) * 0.15;
       for (let j = 0; j <= segY; j++) {
         const t = j / segY;
         verts.push(-1, t, ang, ring);
@@ -1523,7 +1560,7 @@
     gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 0, 0);
     return { vao, count: idx.length };
   }
-  const sharedStamenMesh = buildStamenCrownMesh(24, 6);
+  const sharedStamenMesh = buildStamenCrownMesh(48, 7);
 
   // 6) 3D Crystal Bell-Jar Glass Dome Mesh (cylinder + smooth hemisphere cap)
   function buildBellJarDomeMesh(segLon = 44, segCyl = 10, segCap = 16) {
@@ -2705,6 +2742,10 @@
       warmCore: gl.getUniformLocation(petalProg, "uWarmCore"),
       glowColor: gl.getUniformLocation(petalProg, "uGlowColor"),
       depthOnly: gl.getUniformLocation(petalProg, "uDepthOnly"),
+      whorlScale: gl.getUniformLocation(petalProg, "uWhorlScale"),
+      whorlZ: gl.getUniformLocation(petalProg, "uWhorlZ"),
+      whorlRot: gl.getUniformLocation(petalProg, "uWhorlRot"),
+      whorlIdx: gl.getUniformLocation(petalProg, "uWhorlIdx"),
     },
     stamen: {
       ...cacheCommon3D(stamenProg),
@@ -3071,7 +3112,11 @@
       gl.uniform1f(U.petal.warmCore, f.warmCore);
       gl.uniform3f(U.petal.glowColor, f.glowColor[0], f.glowColor[1], f.glowColor[2]);
 
-      // 6a) Inner center heart disk
+      // 6a) Inner center heart disk (outer whorl baseline)
+      gl.uniform1f(U.petal.whorlScale, 1.0);
+      gl.uniform1f(U.petal.whorlZ, 0.0);
+      gl.uniform1f(U.petal.whorlRot, 0.0);
+      gl.uniform1f(U.petal.whorlIdx, 0.0);
       gl.uniform1f(U.petal.isCore, 1.0);
       gl.uniform1f(U.petal.petalBloom, rig.bloom);
       gl.uniform1f(U.petal.petalMid, 0.0);
@@ -3079,7 +3124,7 @@
       gl.bindVertexArray(rig.coreMesh.vao);
       gl.drawElements(gl.TRIANGLES, rig.coreMesh.count, gl.UNSIGNED_SHORT, 0);
 
-      // 6b) Nested 3D teardrop/chalice petals
+      // 6b) Outer 3D teardrop/chalice petals
       gl.uniform1f(U.petal.isCore, 0.0);
       const drawOrder = rig.petals.slice().sort((a, b) => a.layerOffset - b.layerOffset);
       for (const p of drawOrder) {
@@ -3088,6 +3133,41 @@
         gl.uniform1f(U.petal.layerOffset, p.layerOffset);
         gl.bindVertexArray(p.mesh.vao);
         gl.drawElements(gl.TRIANGLES, p.mesh.count, gl.UNSIGNED_SHORT, 0);
+      }
+
+      // 6b-inner) 2 Nested Inner 3D Petal Whorls (fills the inside of each chalice with rich multi-layered volume!)
+      if (rig.bloom > 0.16) {
+        // Middle inner whorl (staggered +36° between outer petals, curving forward into the cavity)
+        gl.uniform1f(U.petal.whorlScale, 0.74);
+        gl.uniform1f(U.petal.whorlZ, 0.24);
+        gl.uniform1f(U.petal.whorlRot, 0.628);
+        gl.uniform1f(U.petal.whorlIdx, 1.0);
+        for (const p of drawOrder) {
+          gl.uniform1f(U.petal.petalBloom, p.bloom);
+          gl.uniform1f(U.petal.petalMid, p.mesh.mid);
+          gl.uniform1f(U.petal.layerOffset, p.layerOffset);
+          gl.bindVertexArray(p.mesh.vao);
+          gl.drawElements(gl.TRIANGLES, p.mesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+
+        // Inner heart whorl (tighter upright cupped petals cradling the golden stamens)
+        gl.uniform1f(U.petal.whorlScale, 0.48);
+        gl.uniform1f(U.petal.whorlZ, 0.36);
+        gl.uniform1f(U.petal.whorlRot, -0.38);
+        gl.uniform1f(U.petal.whorlIdx, 2.0);
+        for (const p of drawOrder) {
+          gl.uniform1f(U.petal.petalBloom, p.bloom);
+          gl.uniform1f(U.petal.petalMid, p.mesh.mid);
+          gl.uniform1f(U.petal.layerOffset, p.layerOffset);
+          gl.bindVertexArray(p.mesh.vao);
+          gl.drawElements(gl.TRIANGLES, p.mesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+
+        // Reset whorl uniforms back to outer shell
+        gl.uniform1f(U.petal.whorlScale, 1.0);
+        gl.uniform1f(U.petal.whorlZ, 0.0);
+        gl.uniform1f(U.petal.whorlRot, 0.0);
+        gl.uniform1f(U.petal.whorlIdx, 0.0);
       }
 
       // 6c) 3D Volumetric Golden Stamen Crown emerging from deep inside the 3D flower chalice!
