@@ -3114,17 +3114,9 @@
     gl.bindVertexArray(bgVao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-    // --- 2) Deep-Space 3D Constellation Lines ---
+    // --- 2) Constellation lines & 3) Pedestal rings removed for a clean backdrop ---
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-    gl.useProgram(lineProg);
-    gl.uniformMatrix4fv(U.line.viewProj, false, vp);
-    gl.uniform1f(U.line.holoMix, holoMix);
-    gl.uniform1f(U.line.warmPulse, warmPulse);
-    gl.bindVertexArray(lineVao);
-    gl.drawArrays(gl.LINES, 0, lineVertCount);
-
-    // --- 3) Pedestal Rings Removed (clean dark void with smooth stem bottom fade) ---
 
     // --- 4) Enchanted 3D Crystal Bell-Jar Back Face (if Dome mode active) ---
     if (domeMix > 0.005) {
@@ -3333,39 +3325,10 @@
     });
     } // end branch vs bouquet
 
-    // --- 7) 3D Particles (Stars, Orbiting Fireflies, Falling Petals & Romantic Heart Bursts) ---
+    // --- 7) 3D Particles removed for a cleaner look ---
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-    let n = 0;
-    for (let i = 0; i < particles.length && n < MAX_PARTICLES; i++) {
-      const p = particles[i];
-      if (p.type === "petalFall" && globalBloom < 0.25) continue;
-      const tw = 0.54 + 0.46 * Math.sin(elapsedTime * p.speed + p.phase);
-      let alpha = p.baseAlpha * tw;
-      if (p.type === "burst") alpha *= Math.pow(clamp(p.life, 0, 1), 1.3);
-      else if (p.type === "petalFall") alpha *= smoothstepJS(0.25, 0.7, globalBloom);
-      else if (p.type === "firefly") alpha *= 0.45 + 0.55 * globalBloom;
-
-      const o = n * FLOATS_PER_PART;
-      partData[o + 0] = p.x;
-      partData[o + 1] = p.y;
-      partData[o + 2] = p.z;
-      partData[o + 3] = p.size * (p.type === "burst" ? 0.65 + 0.55 * p.life : 1.0);
-      partData[o + 4] = alpha;
-      partData[o + 5] = lerp(p.color[0], 1.0, warmPulse * 0.4);
-      partData[o + 6] = lerp(p.color[1], 0.70, warmPulse * 0.3);
-      partData[o + 7] = lerp(p.color[2], 0.82, warmPulse * 0.3);
-      partData[o + 8] = p.kind;
-      n++;
-    }
-    gl.useProgram(partProg);
-    gl.uniformMatrix4fv(U.part.viewProj, false, vp);
-    gl.uniform1f(U.part.dpr, dpr);
-    gl.bindVertexArray(partVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, partBuf);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, partData.subarray(0, n * FLOATS_PER_PART));
-    gl.drawArrays(gl.POINTS, 0, n);
 
     // --- 8) Enchanted 3D Crystal Bell-Jar Front Glass Surface (if Dome mode active) ---
     if (domeMix > 0.005) {
