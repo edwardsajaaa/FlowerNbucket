@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Mekar</title>
-  <link rel="stylesheet" href="style.css?v=9" />
+  <link rel="stylesheet" href="style.css?v=10" />
 </head>
 <body>
   <canvas id="flowerCanvas" aria-label="Bunga 3D interaktif yang membuka kelopaknya"></canvas>
@@ -23,6 +23,13 @@
     </div>
 
     <div class="topbar-actions">
+      <div class="topbar-modes" role="group" aria-label="Pilih Objek 3D">
+        <button class="scene-btn active" data-scene="branch" type="button">Tangkai</button>
+        <button class="scene-btn" data-scene="bouquet" type="button">Buket</button>
+      </div>
+
+      <span class="topbar-sep" aria-hidden="true"></span>
+
       <div class="topbar-modes" role="group" aria-label="Mode Visual 3D">
         <button class="mode-btn active" data-mode="hologram" type="button">Hologram</button>
         <button class="mode-btn" data-mode="dome" type="button">Kubah 3D</button>
@@ -139,7 +146,8 @@
     <p>Browser ini belum mendukung WebGL2. Silakan buka dengan Chrome, Edge, atau Firefox terbaru.</p>
   </div>
 
-  <script src="flower_data.js?v=9"></script>
-  <script src="app.js?v=9"></script>
+  <script src="flower_data.js?v=10"></script>
+  <script src="bouquet3d.js?v=10"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>

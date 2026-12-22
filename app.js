@@ -2173,11 +2173,109 @@
     dedicateModal.classList.add("hidden");
   });
 
+  const bouquet3D = typeof window.createBouquet3D === "function" ? window.createBouquet3D(gl) : null;
+  let sceneKind = "branch"; // "branch" | "bouquet"
+
+  const BRANCH_ROW_LABELS = [
+    { idx: 5, rank: "01", name: "Doa Sunyi" },
+    { idx: 3, rank: "02", name: "Teduh Malam" },
+    { idx: 4, rank: "03", name: "Jantung Utama" },
+    { idx: 2, rank: "04", name: "Musim Kembali" },
+    { idx: 1, rank: "05", name: "Embun Bintang" },
+    { idx: 0, rank: "06", name: "Mahkota Abadi" },
+  ];
+
+  function getActiveFlowerLore(idx) {
+    if (sceneKind === "bouquet" && bouquet3D && bouquet3D.heroFlowers[idx]) {
+      return bouquet3D.heroFlowers[idx].lore;
+    }
+    return flowerRigs[idx].lore;
+  }
+
+  function getActiveFlowerWorldPos(idx) {
+    if (sceneKind === "bouquet" && bouquet3D && bouquet3D.heroFlowers[idx]) {
+      return bouquet3D.heroFlowers[idx].pos;
+    }
+    const rig = flowerRigs[idx];
+    return imgToWorld3DJS(rig.data.cx, rig.data.cy, rig.zBoost + 0.04, elapsedTime, breezeX, breezeY);
+  }
+
+  function getActiveFlowerGlowColor(idx) {
+    if (sceneKind === "bouquet" && bouquet3D && bouquet3D.heroFlowers[idx]) {
+      return bouquet3D.heroFlowers[idx].glowColor;
+    }
+    return flowerRigs[idx].data.glowColor;
+  }
+
+  function resetDefaultWhisper() {
+    activeFlowerIdx = -1;
+    if (sceneKind === "bouquet") {
+      whisperTitle.textContent = "Buket Musim Semi";
+      whisperQuote.textContent = "“Matahari, lili, gerbera, dan mawar yang mekar bersama dalam satu pelukan hangat.”";
+    } else {
+      whisperTitle.textContent = "Jantung Musim Dingin";
+      whisperQuote.textContent = "“Kelopak cahaya yang mekar perlahan, menyimpan hangat di tengah malam.”";
+    }
+    btnToggleSingle.classList.add("hidden");
+    btnCloseWhisper.classList.add("hidden");
+    document.querySelectorAll(".blossom-row").forEach((r) => r.classList.remove("selected"));
+  }
+
+  function syncBlossomListLabels() {
+    const rows = document.querySelectorAll(".blossom-row");
+    if (sceneKind === "bouquet" && bouquet3D) {
+      rows.forEach((row, i) => {
+        const hf = bouquet3D.heroFlowers[i];
+        if (!hf) return;
+        row.dataset.idx = String(i);
+        const nameEl = row.querySelector(".b-name");
+        const pctEl = row.querySelector(".b-pct");
+        if (nameEl) nameEl.textContent = hf.shortName;
+        if (pctEl) {
+          pctEl.dataset.pct = String(i);
+          blossomPctEls[i] = pctEl;
+        }
+      });
+    } else {
+      rows.forEach((row, i) => {
+        const item = BRANCH_ROW_LABELS[i];
+        if (!item) return;
+        row.dataset.idx = String(item.idx);
+        const nameEl = row.querySelector(".b-name");
+        const pctEl = row.querySelector(".b-pct");
+        if (nameEl) nameEl.textContent = item.name;
+        if (pctEl) {
+          pctEl.dataset.pct = String(item.idx);
+          blossomPctEls[item.idx] = pctEl;
+        }
+      });
+    }
+  }
+
+  function setSceneKind(kind, triggerReplay = false) {
+    if (kind !== "branch" && kind !== "bouquet") return;
+    if (kind === "bouquet" && !bouquet3D) return;
+    sceneKind = kind;
+    document.querySelectorAll(".scene-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.scene === kind);
+    });
+    syncBlossomListLabels();
+    resetDefaultWhisper();
+    if (triggerReplay) replayBloom();
+  }
+
+  document.querySelectorAll(".scene-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setSceneKind(btn.dataset.scene, true);
+    });
+  });
+
   function showFlowerWhisper(idx) {
     activeFlowerIdx = idx;
     const rig = flowerRigs[idx];
-    whisperTitle.textContent = rig.lore.title;
-    whisperQuote.textContent = rig.lore.quote;
+    const lore = getActiveFlowerLore(idx);
+    whisperTitle.textContent = lore.title;
+    whisperQuote.textContent = lore.quote;
     const willClose = (rig.manualOverride ? rig.targetBloom : rig.bloom) > 0.5;
     btnToggleSingle.textContent = willClose ? "Kuncupkan" : "Mekarkan";
     btnToggleSingle.classList.remove("hidden");
@@ -2187,18 +2285,11 @@
     });
 
     // Gently angle the 3D camera toward the chosen blossom relative to current orbit
-    const [wx] = imgToWorld3DJS(rig.data.cx, rig.data.cy, rig.zBoost, elapsedTime, breezeX, breezeY);
+    const [wx] = getActiveFlowerWorldPos(idx);
     targetYaw = Math.round(camYaw / (Math.PI * 2)) * (Math.PI * 2) + clamp(-wx * 0.55, -0.45, 0.45);
   }
 
-  btnCloseWhisper.addEventListener("click", () => {
-    activeFlowerIdx = -1;
-    whisperTitle.textContent = "Jantung Musim Dingin";
-    whisperQuote.textContent = "“Kelopak cahaya yang mekar perlahan, menyimpan hangat di tengah malam.”";
-    btnToggleSingle.classList.add("hidden");
-    btnCloseWhisper.classList.add("hidden");
-    document.querySelectorAll(".blossom-row").forEach((r) => r.classList.remove("selected"));
-  });
+  btnCloseWhisper.addEventListener("click", resetDefaultWhisper);
 
   btnToggleSingle.addEventListener("click", () => {
     if (activeFlowerIdx < 0) return;
@@ -2234,8 +2325,8 @@
       const rig = flowerRigs[idx];
       if (!rig) return;
       rig.hoverPulse = 1.0;
-      const [wx, wy, wz] = imgToWorld3DJS(rig.data.cx, rig.data.cy, rig.zBoost + 0.04, elapsedTime, breezeX, breezeY);
-      spawn3DBurst(wx, wy, wz, rig.data.glowColor, 20, true);
+      const [wx, wy, wz] = getActiveFlowerWorldPos(idx);
+      spawn3DBurst(wx, wy, wz, getActiveFlowerGlowColor(idx), 20, true);
       playFlowerChord(idx, 0.09);
       showFlowerWhisper(idx);
     });
@@ -2465,8 +2556,15 @@
     // Scale hit radius with current zoom
     const zoomScale = 3.28 / Math.max(camDist, 1.5);
     flowerRigs.forEach((rig, idx) => {
-      const rxPx = rig.data.rx * height * IMG_ASPECT * 0.95 * zoomScale;
-      const ryPx = rig.data.ry * height * 0.95 * zoomScale;
+      let rxPx, ryPx;
+      if (sceneKind === "bouquet" && bouquet3D && bouquet3D.heroFlowers[idx]) {
+        const hr = bouquet3D.heroFlowers[idx].hitRadius * height * 0.42 * zoomScale;
+        rxPx = hr;
+        ryPx = hr;
+      } else {
+        rxPx = rig.data.rx * height * IMG_ASPECT * 0.95 * zoomScale;
+        ryPx = rig.data.ry * height * 0.95 * zoomScale;
+      }
       const dx = (clientX - rig.screenPos.x) / Math.max(rxPx, 26);
       const dy = (clientY - rig.screenPos.y) / Math.max(ryPx, 26);
       const d = Math.hypot(dx, dy);
@@ -2514,7 +2612,8 @@
     if (hit >= 0) {
       const rig = flowerRigs[hit];
       rig.hoverPulse = Math.max(rig.hoverPulse, 0.38);
-      tooltipText.textContent = rig.lore.title.split("·")[1]?.trim() || "Sentuh kelopak";
+      const lore = getActiveFlowerLore(hit);
+      tooltipText.textContent = lore.title.split("·")[1]?.trim() || "Sentuh kelopak";
       flowerTooltip.style.left = `${rig.screenPos.x}px`;
       flowerTooltip.style.top = `${rig.screenPos.y - 18}px`;
       flowerTooltip.classList.remove("hidden");
@@ -2549,8 +2648,8 @@
         lastClickMs = now;
 
         rig.hoverPulse = 1.0;
-        const [wx, wy, wz] = imgToWorld3DJS(rig.data.cx, rig.data.cy, rig.zBoost + 0.04, elapsedTime, breezeX, breezeY);
-        spawn3DBurst(wx, wy, wz, rig.data.glowColor, isDouble ? 36 : 24, true);
+        const [wx, wy, wz] = getActiveFlowerWorldPos(idx);
+        spawn3DBurst(wx, wy, wz, getActiveFlowerGlowColor(idx), isDouble ? 36 : 24, true);
         playFlowerChord(idx, 0.10);
 
         if (isDouble) {
@@ -2633,11 +2732,18 @@
       camPitch = targetPitch = pitch;
       if (dist) camDist = targetDist = dist;
     },
+    setScene(s) {
+      setSceneKind(s, false);
+    },
     replay: replayBloom,
     close: closeAll,
   };
 
   const qs = new URLSearchParams(window.location.search);
+  if (qs.get("scene")) {
+    const s = qs.get("scene");
+    if (["branch", "bouquet"].includes(s)) window.MEKAR.setScene(s);
+  }
   if (qs.get("mode")) {
     const m = qs.get("mode");
     if (["hologram", "dome", "natural"].includes(m)) window.MEKAR.setMode(m);
@@ -2963,7 +3069,17 @@
 
     flowerRigs.forEach((rig, i) => {
       const f = rig.data;
-      const [wx, wy, wz] = imgToWorld3DJS(f.cx, f.cy, rig.zBoost, elapsedTime, breezeX, breezeY);
+      let wx, wy, wz, gc;
+      if (sceneKind === "bouquet" && bouquet3D && bouquet3D.heroFlowers[i]) {
+        const hf = bouquet3D.heroFlowers[i];
+        hf.bloom = rig.bloom;
+        hf.hoverPulse = rig.hoverPulse;
+        [wx, wy, wz] = hf.pos;
+        gc = hf.glowColor;
+      } else {
+        [wx, wy, wz] = imgToWorld3DJS(f.cx, f.cy, rig.zBoost, elapsedTime, breezeX, breezeY);
+        gc = f.glowColor;
+      }
       const scr = projectWorldToScreen(vp, wx, wy, wz, width, height);
       if (scr) {
         rig.screenPos.x = scr.x;
@@ -2978,9 +3094,9 @@
       glowCenters[i * 4 + 1] = rig.screenPos.uvY;
       glowCenters[i * 4 + 2] = rig.bloom;
       glowCenters[i * 4 + 3] = f.warmCore;
-      glowColors[i * 3 + 0] = f.glowColor[0];
-      glowColors[i * 3 + 1] = f.glowColor[1];
-      glowColors[i * 3 + 2] = f.glowColor[2];
+      glowColors[i * 3 + 0] = gc[0];
+      glowColors[i * 3 + 1] = gc[1];
+      glowColors[i * 3 + 2] = gc[2];
     });
 
     // --- 1) Background Sky, Volumetric Hologram Cone & Blossom Halos ---
@@ -3028,6 +3144,20 @@
       gl.disable(gl.CULL_FACE);
     }
 
+    if (sceneKind === "bouquet" && bouquet3D) {
+      // --- 5-6 BOUQUET MODE: True 360° 3D Sculptural Mixed Floral Bouquet ---
+      bouquet3D.render({
+        vp,
+        camPos,
+        time: elapsedTime,
+        breezeX,
+        breezeY,
+        holoMix,
+        warmPulse,
+        scanWave: scanWaveY,
+        globalBloom,
+      });
+    } else {
     // --- 5) Hardware Depth-Tested 3D Botanical Skeleton (Stem Cylinder, Flush Pedicels, Receptacles & Calyx Sepals!) ---
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
@@ -3201,6 +3331,7 @@
       gl.colorMask(true, true, true, true);
       gl.depthMask(false);
     });
+    } // end branch vs bouquet
 
     // --- 7) 3D Particles (Stars, Orbiting Fireflies, Falling Petals & Romantic Heart Bursts) ---
     gl.disable(gl.DEPTH_TEST);
