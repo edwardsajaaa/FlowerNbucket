@@ -386,27 +386,6 @@
       float hb = 0.5 + 0.5 * sin(uTime * 7.5);
       sky += vec3(0.038, 0.012, 0.024) * vig * uWarmPulse * (0.7 + 0.3 * hb);
 
-      // Volumetric Holographic Light Cone projecting upward from 3D pedestal!
-      if (uHoloMix > 0.01 || uDomeMix > 0.01) {
-        vec2 dp = vUv - uPedestalScreen;
-        dp.x *= uAspect;
-        if (dp.y > -0.04) {
-          float h = max(0.0, dp.y + 0.02);
-          float coneWidth = 0.14 + h * 0.42;
-          float cone = exp(-(dp.x * dp.x) / max(coneWidth * coneWidth, 0.0001));
-          float vFade = smoothstep(-0.03, 0.08, dp.y) * exp(-h * 1.65);
-          // Delicate god-ray shafts inside the hologram beam
-          float angle = atan(dp.x, h + 0.08);
-          float rays = 0.68 + 0.32 * sin(angle * 18.0 + uTime * 1.1) * cos(angle * 11.0 - uTime * 0.8);
-          vec3 beamCol = mix(vec3(0.24, 0.68, 1.0), vec3(1.0, 0.58, 0.78), smoothstep(0.0, 0.75, h) * 0.55 + uWarmPulse * 0.35);
-          sky += beamCol * cone * vFade * rays * (0.075 * uHoloMix + 0.032 * uDomeMix);
-        }
-        // Soft base glow pool around pedestal
-        float baseD2 = dot(dp * vec2(1.0, 2.4), dp * vec2(1.0, 2.4));
-        sky += mix(vec3(0.20, 0.66, 1.0), vec3(1.0, 0.65, 0.80), 0.4 + 0.4 * uDomeMix) *
-               exp(-baseD2 * 28.0) * (0.08 * uHoloMix + 0.065 * uDomeMix);
-      }
-
       // Soft round blossom halos projected at each flower's true 3D screen position
       for (int i = 0; i < 6; i++) {
         vec2 d = (vUv - uCenters[i].xy) * vec2(uAspect, 1.0);
@@ -580,7 +559,9 @@
       col += vec3(0.22, 0.08, 0.12) * uWarmPulse * 0.45;
 
       float lumMask = smoothstep(0.03, 0.15, max(tex.r, max(tex.g, tex.b)));
-      fragColor = vec4(col, tex.a * lumMask);
+      // Smoothly dissolve the bottom end of the stem into the dark void
+      float bottomFade = smoothstep(-0.98, -0.76, vWorld.y);
+      fragColor = vec4(col, tex.a * lumMask * bottomFade);
     }
   `;
 
@@ -735,7 +716,9 @@
         float wave = exp(-pow((vWorld.y - uScanWave) * 7.5, 2.0));
         base = mix(base, vec3(0.18, 0.58, 0.62), 0.24 * uHoloMix) + vec3(0.38, 0.88, 1.0) * wave * 0.28 * uHoloMix;
       }
-      fragColor = vec4(base, 0.98);
+      float bottomFade = smoothstep(-0.98, -0.76, vWorld.y);
+      if (bottomFade < 0.005) discard;
+      fragColor = vec4(base, 0.98 * bottomFade);
     }
   `;
 
@@ -2817,20 +2800,7 @@
     gl.bindVertexArray(lineVao);
     gl.drawArrays(gl.LINES, 0, lineVertCount);
 
-    // --- 3) 3D Holographic Emitter Pedestal Rings ---
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-    gl.useProgram(holoBaseProg);
-    gl.uniformMatrix4fv(U.base.viewProj, false, vp);
-    gl.uniform3f(U.base.baseCenter, PEDESTAL_CENTER[0], PEDESTAL_CENTER[1], PEDESTAL_CENTER[2]);
-    gl.uniform1f(U.base.radius, 0.56);
-    gl.uniform1f(U.base.time, elapsedTime);
-    gl.uniform1f(U.base.holoMix, holoMix);
-    gl.uniform1f(U.base.domeMix, domeMix);
-    gl.uniform1f(U.base.warmPulse, warmPulse);
-    gl.uniform1f(U.base.bloomAvg, globalBloom);
-    gl.uniform3f(U.base.ripple, pedestalRipple.x, pedestalRipple.y, pedestalRipple.age);
-    gl.bindVertexArray(baseVao);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    // --- 3) Pedestal Rings Removed (clean dark void with smooth stem bottom fade) ---
 
     // --- 4) Enchanted 3D Crystal Bell-Jar Back Face (if Dome mode active) ---
     if (domeMix > 0.005) {
