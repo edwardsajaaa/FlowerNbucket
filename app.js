@@ -1,5 +1,5 @@
 /*
- * Mekar 3D — Volumetric Hologram, Enchanted Crystal Dome & Romantic Living Flower Engine
+ * Mekar 3D: Volumetric Hologram, Enchanted Crystal Dome & Romantic Living Flower Engine
  * Pure WebGL2 · Zero Dependencies · 100% Offline
  *
  * Upgrades:
@@ -93,7 +93,7 @@
     },
     f4: {
       title: "Kelopak Utama · Jantung Musim Dingin",
-      quote: "“Seperti bunga es yang menyimpan rona merah muda hangat di jantungnya—begitu pula hatiku menyimpanmu.”",
+      quote: "“Seperti bunga es yang menyimpan rona merah muda hangat di jantungnya, begitu pula hatiku menyimpanmu.”",
       zBoost: 0.098,
     },
     f2: {
@@ -108,7 +108,7 @@
     },
     f0: {
       title: "Kelopak Mahkota · Cahaya Abadi",
-      quote: "“Tersimpan abadi dalam proyeksi cahaya, mekar perlahan—hanya untukmu, malam ini dan selamanya.”",
+      quote: "“Tersimpan abadi dalam proyeksi cahaya, mekar perlahan, hanya untukmu, malam ini dan selamanya.”",
       zBoost: -0.036,
     },
   };
@@ -780,7 +780,7 @@
       vec3 anchor3D = imgToWorld(uStemAnchor, 0.0);
 
       // Local 3D coordinates of the FULLY OPEN blossom (world scale, Y-up!)
-      // NOTE: Open 3D position depends ONLY on (r, theta) — continuous across all petals -> ZERO 3D SEAMS!
+      // NOTE: Open 3D position depends ONLY on (r, theta), continuous across all petals -> ZERO 3D SEAMS!
       float openX = openImgOff.x * 2.0 * IMG_ASPECT;
       float openY = -openImgOff.y * 2.0;
 
@@ -2159,7 +2159,7 @@
   btnCloseWhisper.addEventListener("click", () => {
     activeFlowerIdx = -1;
     whisperTitle.textContent = "Jantung Musim Dingin";
-    whisperQuote.textContent = "“Kelopak cahaya yang mekar perlahan — menyimpan hangat di tengah malam.”";
+    whisperQuote.textContent = "“Kelopak cahaya yang mekar perlahan, menyimpan hangat di tengah malam.”";
     btnToggleSingle.classList.add("hidden");
     btnCloseWhisper.classList.add("hidden");
     document.querySelectorAll(".blossom-row").forEach((r) => r.classList.remove("selected"));

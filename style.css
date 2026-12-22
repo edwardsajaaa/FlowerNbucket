@@ -4,7 +4,7 @@
   padding: 0;
 }
 
-/* Low-Contrast Matte Observatory Palette — zero harsh neon, zero high-contrast glare */
+/* Low-Contrast Matte Observatory Palette: zero harsh neon, zero high-contrast glare */
 :root {
   --bg: #04060a;
   --panel-bg: rgba(12, 16, 23, 0.42);
