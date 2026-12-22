@@ -2019,12 +2019,10 @@
   function setVisualMode(mode) {
     visualMode = mode;
     modeBtns.forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
-    if (mode === "hologram") {
-      modeBadgeText.textContent = "Hologram 3D · Proyeksi Cahaya";
-    } else if (mode === "dome") {
-      modeBadgeText.textContent = "Kubah Kristal 3D · Bunga Abadi";
-    } else {
-      modeBadgeText.textContent = "Malam Romantis 3D · Alami";
+    if (modeBadgeText) {
+      if (mode === "hologram") modeBadgeText.textContent = "Hologram 3D";
+      else if (mode === "dome") modeBadgeText.textContent = "Kubah 3D";
+      else modeBadgeText.textContent = "Alami 3D";
     }
     wakeUI();
   }
@@ -2375,7 +2373,7 @@
       rig.bloom = 0;
       rig.petals.forEach((p) => (p.bloom = 0));
     });
-    heroTitle.classList.remove("quiet");
+    if (heroTitle) heroTitle.classList.remove("quiet");
     updateToggleUI(true);
     wakeUI();
   }
@@ -2799,7 +2797,7 @@
     if (animMode === "opening") {
       timelineT += dt;
       if (timelineT > TOTAL_BLOOM_END + 0.8) {
-        heroTitle.classList.add("quiet");
+        if (heroTitle) heroTitle.classList.add("quiet");
       }
     }
 

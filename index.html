@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Mekar 3D | Botanical Lightfield Observatory</title>
-  <link rel="stylesheet" href="style.css?v=6" />
+  <title>Mekar</title>
+  <link rel="stylesheet" href="style.css?v=8" />
 </head>
 <body>
   <canvas id="flowerCanvas" aria-label="Bunga 3D interaktif yang membuka kelopaknya"></canvas>
 
-  <!-- Full-width minimal low-contrast Top Bar (inspired by observatory telemetry HUD) -->
+  <!-- Ultra-clean Minimal Top Bar -->
   <header id="topBar" class="hud-topbar">
     <div class="topbar-brand">
       <div class="brand-mark" aria-hidden="true">
@@ -19,14 +19,7 @@
           <path d="M4.5 12C8.2 9.8 15.8 9.8 19.5 12C15.8 14.2 8.2 14.2 4.5 12Z" />
         </svg>
       </div>
-      <div class="brand-text">
-        <div class="brand-title-row">
-          <span class="brand-name">Mekar</span>
-          <span class="brand-sep">|</span>
-          <span class="brand-system">Botanical Lightfield System</span>
-        </div>
-        <span id="modeBadgeText" class="brand-sub">3D Petal Dynamics &amp; Specimen Telemetry · Hologram</span>
-      </div>
+      <span class="brand-name">Mekar</span>
     </div>
 
     <div class="topbar-actions">
@@ -54,65 +47,17 @@
         <span>Musik</span>
       </button>
 
-      <button id="btnToggleHud" class="topbar-btn" type="button" title="Sembunyikan / Tampilkan Panel (H)">
+      <button id="btnToggleHud" class="topbar-btn active" type="button" title="Sembunyikan / Tampilkan Panel (H)">
         <span class="btn-glyph">◫</span>
-        <span id="labelHud">Panel</span>
+        <span>Panel</span>
       </button>
     </div>
   </header>
 
-  <!-- Left Low-Contrast Telemetry Column -->
-  <aside id="leftPanel" class="hud-side hud-left" aria-label="Telemetri Mekar">
+  <!-- Left Compact Panel: Clickable Blossom List only -->
+  <aside id="leftPanel" class="hud-side hud-left" aria-label="Daftar Kuntum">
     <section class="hud-block">
-      <div class="hud-block-header">Status Mekar Spesimen</div>
-
-      <div class="metric-hero">
-        <div class="metric-label">Tingkat Mekar Total</div>
-        <div class="metric-hero-row">
-          <span id="hudBloomBig" class="metric-big">0.0%</span>
-          <span id="hudStateTag" class="metric-tag">MEKAR</span>
-        </div>
-      </div>
-
-      <div class="metric-grid">
-        <div class="metric-cell">
-          <div class="metric-label">Kuntum Terbuka</div>
-          <div class="metric-val-row">
-            <span id="hudOpenCount" class="metric-val">0 / 6</span>
-            <span class="metric-chip chip-ice">3D</span>
-          </div>
-        </div>
-        <div class="metric-cell">
-          <div class="metric-label">Sudut Orbit 360°</div>
-          <div class="metric-val-row">
-            <span id="hudYawVal" class="metric-val">0°</span>
-            <span class="metric-chip chip-slate">YAW</span>
-          </div>
-        </div>
-        <div class="metric-cell">
-          <div class="metric-label">Elevasi Kamera</div>
-          <div class="metric-val-row">
-            <span id="hudPitchVal" class="metric-val">3°</span>
-            <span class="metric-chip chip-slate">PITCH</span>
-          </div>
-        </div>
-        <div class="metric-cell">
-          <div class="metric-label">Resonansi Hangat</div>
-          <div class="metric-val-row">
-            <span id="hudWarmVal" class="metric-val">3,800 K</span>
-            <span id="hudWarmChip" class="metric-chip chip-rose">TENANG</span>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="hud-block hud-table-block">
-      <div class="hud-block-header">Indeks Kuntum Bunga</div>
-      <div class="table-head">
-        <span>No</span>
-        <span>Kuntum</span>
-        <span>Mekar</span>
-      </div>
+      <div class="hud-block-header">Kuntum</div>
       <ul id="blossomList" class="blossom-list">
         <li class="blossom-row" data-idx="5"><span class="b-rank">01</span><span class="b-name">Doa Sunyi</span><span class="b-pct" data-pct="5">0%</span></li>
         <li class="blossom-row" data-idx="3"><span class="b-rank">02</span><span class="b-name">Teduh Malam</span><span class="b-pct" data-pct="3">0%</span></li>
@@ -124,32 +69,9 @@
     </section>
   </aside>
 
-  <!-- Right Low-Contrast Waveforms & Poetic Whisper Column -->
-  <aside id="rightPanel" class="hud-side hud-right" aria-label="Kurva Dinamika dan Bisikan">
-    <section class="hud-block">
-      <div class="hud-block-header">Dinamika Kelopak &amp; Cahaya</div>
-
-      <div class="chart-section">
-        <div class="chart-title">Kurva Mekar &amp; Napas Kelopak</div>
-        <canvas id="chartBloom" class="hud-chart" width="220" height="72"></canvas>
-        <div class="chart-legend">
-          <span><i class="dot-rose"></i>Mekar</span>
-          <span><i class="dot-ice"></i>Napas</span>
-        </div>
-      </div>
-
-      <div class="chart-section">
-        <div class="chart-title">Aliran Angin &amp; Resonansi</div>
-        <canvas id="chartWind" class="hud-chart" width="220" height="72"></canvas>
-        <div class="chart-legend">
-          <span><i class="dot-ice"></i>Angin</span>
-          <span><i class="dot-rose"></i>Hangat</span>
-        </div>
-      </div>
-    </section>
-
-    <!-- Integrated Low-Contrast Poetic Whisper / Dedication Note -->
-    <section id="whisperCard" class="hud-block whisper-block">
+  <!-- Right Compact Panel: Poetic Whisper & Custom Dedication only -->
+  <aside id="rightPanel" class="hud-side hud-right" aria-label="Bisikan Kelopak">
+    <section id="whisperCard" class="hud-block">
       <div class="hud-block-header whisper-hdr">
         <span id="whisperTitle">Jantung Musim Dingin</span>
         <button id="btnCloseWhisper" class="mini-close hidden" type="button" aria-label="Tutup">&times;</button>
@@ -158,19 +80,19 @@
         “Kelopak cahaya yang mekar perlahan, menyimpan hangat di tengah malam.”
       </blockquote>
       <div class="whisper-meta">
-        <span id="whisperRecipient" class="whisper-to">Sentuh bunga untuk bisikan</span>
+        <span id="whisperRecipient" class="whisper-to">Untukmu</span>
         <button id="btnToggleSingle" class="mini-action hidden" type="button">Kuncupkan</button>
       </div>
     </section>
 
-    <section id="customCard" class="hud-block custom-block hidden">
+    <section id="customCard" class="hud-block hidden">
       <div class="hud-block-header" id="customToDisplay">Untuk Seseorang Spesial</div>
       <p id="customMsgDisplay" class="hud-quote"></p>
     </section>
   </aside>
 
-  <!-- Subtle Bottom Timeline Scrubber (inspired by minimal bottom axis bar) -->
-  <nav id="controlDock" class="hud-timeline" aria-label="Kontrol Linimasa Mekar">
+  <!-- Clean Bottom Scrubber -->
+  <nav id="controlDock" class="hud-timeline" aria-label="Kontrol Mekar">
     <div class="timeline-pill-row">
       <button id="btnReplay" class="tl-btn" type="button" title="Ulangi dari kuncup (R)">↻ Ulangi</button>
       <span id="bloomPct" class="tl-stage-badge">0%</span>
@@ -180,21 +102,9 @@
     </div>
 
     <div class="timeline-track-wrap">
-      <input id="bloomSlider" type="range" min="0" max="1000" value="0" aria-label="Linimasa tingkat mekar" />
-      <div class="timeline-ticks" aria-hidden="true">
-        <span>Kuncup</span>
-        <span>25%</span>
-        <span>50%</span>
-        <span>75%</span>
-        <span>Mekar</span>
-      </div>
+      <input id="bloomSlider" type="range" min="0" max="1000" value="0" aria-label="Tingkat mekar" />
     </div>
   </nav>
-
-  <!-- Quiet bottom-left gesture caption -->
-  <div id="heroTitle" class="hud-footnote">
-    Geser: Putar 360° &nbsp;·&nbsp; Scroll: Zoom &nbsp;·&nbsp; Klik Bunga: Bisikan &nbsp;·&nbsp; Tahan: Detak Hangat
-  </div>
 
   <!-- Hover flower tooltip -->
   <div id="flowerTooltip" class="flower-tooltip hidden" aria-hidden="true">
@@ -202,39 +112,34 @@
     <span id="tooltipText">Sentuh untuk bisikan</span>
   </div>
 
-  <!-- Custom Love Note Modal (Low-Contrast Matte Dark) -->
+  <!-- Custom Love Note Modal -->
   <div id="dedicateModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalHeading">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="modalHeading">Titipkan Pesan di Kelopak</h2>
+        <h2 id="modalHeading">Titipkan Pesan</h2>
         <button id="btnCloseModal" class="mini-close" type="button" aria-label="Tutup">&times;</button>
       </div>
-      <p class="modal-desc">
-        Tulis nama &amp; pesan singkat yang akan tampil lembut di panel kanan bersama mekarnya bunga 3D.
-      </p>
       <label class="field-label" for="inputRecipient">Untuk siapa</label>
       <input id="inputRecipient" class="field-input" type="text" maxlength="48" placeholder="Misal: Untuk Nadya" />
 
-      <label class="field-label" for="inputMessage">Pesan romantis</label>
-      <textarea id="inputMessage" class="field-input field-textarea" rows="3" maxlength="180" placeholder="Misal: Di tengah malam yang tenang, kehadiranmu selalu membuat semuanya mekar..."></textarea>
+      <label class="field-label" for="inputMessage">Pesan</label>
+      <textarea id="inputMessage" class="field-input field-textarea" rows="3" maxlength="180" placeholder="Tulis pesan singkat..."></textarea>
 
       <div class="modal-actions">
         <button id="btnResetDedicate" class="btn-ghost" type="button">Hapus</button>
         <div class="modal-actions-right">
           <button id="btnCopyLink" class="btn-ghost" type="button">Salin Link</button>
-          <button id="btnSaveDedicate" class="btn-primary" type="button">Simpan &amp; Mekarkan</button>
+          <button id="btnSaveDedicate" class="btn-primary" type="button">Simpan</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- WebGL fallback -->
   <div id="fallback" class="fallback hidden">
     <p>Browser ini belum mendukung WebGL2. Silakan buka dengan Chrome, Edge, atau Firefox terbaru.</p>
   </div>
 
-  <!-- Embedded flower assets (100% offline) -->
-  <script src="flower_data.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="flower_data.js?v=8"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>
