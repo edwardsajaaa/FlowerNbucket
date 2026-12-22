@@ -30,7 +30,7 @@ FLOWERS = [
         # Direction the flower faces when open (used for bud fold axis)
         "faceAngle": 270,
         "tilt": 0.65,        # 0 = flat facing viewer, 1 = side profile
-        "stemAnchor": [0.395, 0.200],
+        "stemAnchor": [0.442, 0.185],
         "bloomStart": 2.9,
         "bloomDur": 2.4,
         "glowColor": [0.86, 0.94, 1.00],
@@ -45,7 +45,7 @@ FLOWERS = [
         "splits": [195, 255, 322, 30, 120],
         "faceAngle": 205,
         "tilt": 0.55,
-        "stemAnchor": [0.405, 0.240],
+        "stemAnchor": [0.432, 0.232],
         "bloomStart": 2.5,
         "bloomDur": 2.6,
         "glowColor": [0.84, 0.93, 1.00],
@@ -60,7 +60,7 @@ FLOWERS = [
         "splits": [188, 255, 296, 12, 118],
         "faceAngle": 20,
         "tilt": 0.18,
-        "stemAnchor": [0.555, 0.388],
+        "stemAnchor": [0.548, 0.391],
         "bloomStart": 1.9,
         "bloomDur": 2.9,
         "glowColor": [0.90, 0.96, 1.00],
@@ -75,7 +75,7 @@ FLOWERS = [
         "splits": [182, 248, 320, 42, 118],
         "faceAngle": 195,
         "tilt": 0.52,
-        "stemAnchor": [0.322, 0.514],
+        "stemAnchor": [0.326, 0.504],
         "bloomStart": 1.15,
         "bloomDur": 2.6,
         "glowColor": [0.84, 0.94, 1.00],
@@ -90,7 +90,7 @@ FLOWERS = [
         "splits": [156, 250, 332, 38, 102],
         "faceAngle": 0,
         "tilt": 0.08,
-        "stemAnchor": [0.470, 0.610],
+        "stemAnchor": [0.430, 0.600],
         "bloomStart": 1.35,
         "bloomDur": 3.2,
         "glowColor": [1.00, 0.87, 0.86],
@@ -105,7 +105,7 @@ FLOWERS = [
         "splits": [162, 238, 298, 355, 86],
         "faceAngle": 282,
         "tilt": 0.44,
-        "stemAnchor": [0.565, 0.808],
+        "stemAnchor": [0.558, 0.814],
         "bloomStart": 0.45,
         "bloomDur": 2.6,
         "glowColor": [0.87, 0.95, 1.00],
@@ -221,12 +221,12 @@ for i, f in enumerate(FLOWERS):
     # Special manual cleanup for tiny stray foliage flecks near f4 lower edge & f5 leaf
     if f["id"] == "f0":
         # Remove olive bud/stem flecks just right of f0 center
-        stem_f0 = ((xn > 0.415) & (yn > 0.165) & (G > B - 4) & (lum < 165)).astype(np.float32)
-        m *= (1.0 - cv2.GaussianBlur(stem_f0, (5, 5), 1.0))
+        stem_f0 = ((xn > 0.405) & (yn > 0.158) & ((G > B - 4) | (R > B + 6)) & (lum < 205)).astype(np.float32)
+        m *= (1.0 - cv2.GaussianBlur(stem_f0, (7, 7), 1.4))
     if f["id"] == "f1":
-        # Remove right-side green calyx behind f1
-        stem_f1 = ((xn > 0.39) & (yn > 0.19) & (G > B - 3) & (lum < 165)).astype(np.float32)
-        m *= (1.0 - cv2.GaussianBlur(stem_f1, (5, 5), 1.0))
+        # Remove right-side warm olive-brown bud/calyx behind f1 (prevents dark patch at 90-deg side view!)
+        stem_f1 = ((xn > 0.375) & (yn > 0.170) & ((G > B - 3) | (R > B + 6)) & (lum < 215)).astype(np.float32)
+        m *= (1.0 - cv2.GaussianBlur(stem_f1, (7, 7), 1.5))
     if f["id"] == "f2":
         # Stem curving down from f2 around (0.55, 0.40) and stray dark stem on far left
         stem_f2 = (((xn < 0.58) & (yn > 0.37) & (G > B - 2) & (lum < 145)) | ((xn < 0.485) & (yn < 0.33) & (lum < 110))).astype(np.float32)
@@ -275,28 +275,26 @@ stem_rgba_pre = np.dstack([
 ])
 cv2.imwrite(os.path.join(SCRATCH_DIR, "stem_only_pre.png"), stem_rgba_pre)
 
-# Exact real main-stem path (measured directly from stem_only_pre.png — ZERO parallel wire loop!)
+# Exact real main-stem path ONLY (no 2D side twigs that stick out flat when rotated 90 degrees in 3D!)
 stem_spine_pts = [
-    (0.432, 0.998, 7),
-    (0.496, 0.885, 6),
-    (0.482, 0.815, 5),
-    (0.464, 0.755, 5),
-    (0.466, 0.695, 5),
-    (0.444, 0.625, 5),
-    (0.418, 0.562, 5),
-    (0.456, 0.490, 5),
-    (0.515, 0.418, 5),
-    (0.532, 0.372, 4),
-    (0.482, 0.312, 4),
-    (0.425, 0.256, 4),
-    (0.398, 0.205, 3),
+    (0.435, 0.996, 7),
+    (0.486, 0.920, 6),
+    (0.504, 0.884, 6),
+    (0.482, 0.814, 5),
+    (0.460, 0.775, 5),
+    (0.468, 0.708, 5),
+    (0.447, 0.638, 5),
+    (0.428, 0.600, 5),
+    (0.415, 0.562, 5),
+    (0.455, 0.495, 5),
+    (0.520, 0.427, 5),
+    (0.548, 0.391, 4),
+    (0.480, 0.321, 4),
+    (0.442, 0.250, 4),
+    (0.432, 0.215, 3),
+    (0.442, 0.182, 3),
 ]
-# Short natural pedicel twigs branching from the real main stem to f5 and f4 bud bases
-pedicel_branches = [
-    [(0.548, 0.822), (0.566, 0.790), (0.574, 0.758)],  # f5 short right twig
-    [(0.432, 0.585), (0.478, 0.572), (0.525, 0.560)],  # f4 short center twig
-    [(0.528, 0.388), (0.568, 0.365), (0.598, 0.350)],  # f2 short upper-right twig
-]
+pedicel_branches = []
 # Use pure authentic olive-green stem bridges (zero petal bleed!) where flowers overlap the stem
 # Smooth organic Catmull-Rom spline for continuous stem bridges behind flowers
 def catmull_rom_chain(pts, steps_per_seg=12):

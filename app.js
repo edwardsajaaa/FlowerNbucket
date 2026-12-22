@@ -67,6 +67,7 @@
   const gl = canvas.getContext("webgl2", {
     alpha: false,
     antialias: true,
+    depth: true,
     premultipliedAlpha: false,
     powerPreference: "high-performance",
   });
@@ -327,6 +328,22 @@
       );
     }
 
+    vec3 computeBudAxis(vec2 cImg, vec2 aImg, float tilt) {
+      vec2 away = normalize((cImg - aImg) * vec2(IMG_ASPECT, -1.0) + vec2(0.0, 0.35));
+      return normalize(vec3(away.x * 0.52, max(0.62, away.y * 0.78), 0.48 - 0.15 * tilt));
+    }
+
+    // Exact shared 3D receptacle apex where pedicel, calyx sepals & flower funnel meet with ZERO gap!
+    vec3 computeReceptacleApex(vec2 cImg, vec2 aImg, vec2 radii, float zBoost, float tilt, float bloom) {
+      vec3 center3D = imgToWorld(cImg, zBoost);
+      vec3 anchor3D = imgToWorld(aImg, 0.0);
+      float R3 = max(radii.y * 2.0, 0.10);
+      vec3 budAxis = computeBudAxis(cImg, aImg, tilt);
+      vec3 openBase = center3D + vec3(0.0, 0.0, -0.22 * R3);
+      vec3 closedBase = center3D + (anchor3D - center3D) * 0.26 - budAxis * (0.095 * R3);
+      return mix(closedBase, openBase, clamp(bloom, 0.0, 1.0));
+    }
+
     // Subtle iridescent prism palette for hologram Fresnel shimmer
     vec3 prismPalette(float t) {
       return 0.55 + 0.45 * cos(6.28318 * (t + vec3(0.00, 0.28, 0.58)));
@@ -567,7 +584,27 @@
     }
   `;
 
-  // 3D Cylindrical Pedicel Tube Shader (physically bridges 3D stem -> 3D flower back!)
+  // 3a) Solid 3D Cylindrical Main Stem & Sub-Branches Shader (round 3D volume from 90°/180°!)
+  const STEM_TUBE_VS = `#version 300 es
+    in vec3 aTubeImg;  // xy = image coords along stem spine, z = tube radius
+    in vec3 aTubeNorm; // 3D outward normal around cylinder circumference
+    in float aTubeV;
+    out vec2 vGrid;
+    out float vRim;
+    out vec3 vWorld;
+    ${WORLD3D_SNIPPET}
+    void main() {
+      vGrid = vec2(0.5, aTubeV);
+      vec3 spine = imgToWorld(aTubeImg.xy, 0.0);
+      vec3 wp = spine + aTubeNorm * aTubeImg.z;
+      vWorld = wp;
+      vec3 viewDir = normalize(uCamPos - wp);
+      vRim = 1.0 - abs(dot(normalize(aTubeNorm), viewDir));
+      gl_Position = uViewProj * vec4(wp, 1.0);
+    }
+  `;
+
+  // 3b) Flush 3D Curved Pedicel + Swollen Green Hypanthium Receptacle Cup Shader
   const PEDICEL_VS = `#version 300 es
     in vec2 aGrid; // x = angle [0..1], y = t along tube [0..1]
     out vec2 vGrid;
@@ -576,30 +613,105 @@
 
     uniform vec2 uStemAnchor;
     uniform vec2 uFlowerCenter;
+    uniform vec2 uRadii;
     uniform float uZBoost;
+    uniform float uTilt;
+    uniform float uFaceAngle;
+    uniform float uBloom;
     ${WORLD3D_SNIPPET}
 
     void main() {
       vGrid = aGrid;
       float t = aGrid.y;
+      float R3 = max(uRadii.y * 2.0, 0.10);
       vec3 p0 = imgToWorld(uStemAnchor, 0.0);
-      vec3 p1 = mix(p0, imgToWorld(uFlowerCenter, uZBoost - 0.032), 0.82);
-      // Graceful curved botanical arch stopping cleanly at the flower receptacle base (never poking inside bud!)
-      vec3 mid = mix(p0, p1, 0.5) + vec3(0.0, 0.010, uZBoost * 0.18);
+      vec3 apex = computeReceptacleApex(uFlowerCenter, uStemAnchor, uRadii, uZBoost, uTilt, uBloom);
+
+      // Cup axis points from back of flower into the blossom heart so the receptacle seats 100% flush!
+      vec2 faceW = vec2(cos(uFaceAngle), -sin(uFaceAngle));
+      vec3 openAxis = normalize(vec3(faceW * (0.18 + 0.30 * uTilt), 1.0));
+      vec3 budAxis = computeBudAxis(uFlowerCenter, uStemAnchor, uTilt);
+      vec3 cupAxis = normalize(mix(budAxis, openAxis, clamp(uBloom, 0.0, 1.0)));
+
+      // Seat p1 flush at the outer back of the blossom funnel (never poking through to the front center!)
+      vec3 p1 = apex - cupAxis * (0.012 * R3);
+      vec3 mid = mix(p0, p1, 0.52) - cupAxis * (0.055 * R3) + vec3(0.0, 0.008, 0.0);
       vec3 spine = mix(mix(p0, mid, t), mix(mid, p1, t), t);
-      vec3 tang = normalize(p1 - p0 + vec3(0.0001));
+
+      vec3 tang = normalize(mix(mid - p0, p1 - mid, t) + vec3(0.0001));
       vec3 upRef = abs(tang.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
       vec3 n1 = normalize(cross(tang, upRef));
       vec3 n2 = cross(tang, n1);
 
       float ang = aGrid.x * 6.2831853;
-      // Gently flares into a neat olive calyx cup right at the base
-      float rad = mix(0.0055, 0.0135, pow(t, 2.4));
+      // Slender stem twig (t < 0.68) swelling into a neat botanical green receptacle cup (t = 0.68..1.0)
+      float bulbProfile = smoothstep(0.68, 0.98, t) * sin(smoothstep(0.64, 1.0, t) * 1.75);
+      float rad = mix(0.0048, 0.0058, t) + bulbProfile * (0.115 * R3);
+
       vec3 norm = cos(ang) * n1 + sin(ang) * n2;
       vec3 wp = spine + norm * rad;
       vWorld = wp;
       vec3 viewDir = normalize(uCamPos - wp);
       vRim = 1.0 - abs(dot(norm, viewDir));
+      gl_Position = uViewProj * vec4(wp, 1.0);
+    }
+  `;
+
+  // 3c) 5 Pointed 3D Olive-Green Calyx Sepals Cradling the Back of Every Blossom!
+  const CALYX_VS = `#version 300 es
+    in vec3 aCalyx; // x = s [-1..1] width, y = v [0..1] base->tip, z = sepalIdx [0..4]
+    out vec2 vGrid;
+    out float vRim;
+    out vec3 vWorld;
+
+    uniform vec2 uStemAnchor;
+    uniform vec2 uFlowerCenter;
+    uniform vec2 uRadii;
+    uniform float uZBoost;
+    uniform float uTilt;
+    uniform float uFaceAngle;
+    uniform float uBloom;
+    uniform float uSeed;
+    ${WORLD3D_SNIPPET}
+
+    void main() {
+      float s = aCalyx.x;
+      float v = aCalyx.y;
+      float idx = aCalyx.z;
+      vGrid = vec2(s * 0.5 + 0.5, 0.55 + 0.45 * v);
+
+      float R3 = max(uRadii.y * 2.0, 0.10);
+      vec3 apex = computeReceptacleApex(uFlowerCenter, uStemAnchor, uRadii, uZBoost, uTilt, uBloom);
+
+      vec2 faceW = vec2(cos(uFaceAngle), -sin(uFaceAngle));
+      vec3 openAxis = normalize(vec3(faceW * (0.18 + 0.30 * uTilt), 1.0));
+      vec3 budAxis = computeBudAxis(uFlowerCenter, uStemAnchor, uTilt);
+      vec3 cupAxis = normalize(mix(budAxis, openAxis, clamp(uBloom, 0.0, 1.0)));
+
+      vec3 refUp = abs(cupAxis.y) > 0.92 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+      vec3 axU = normalize(cross(refUp, cupAxis));
+      vec3 axV = cross(cupAxis, axU);
+
+      float az = idx * 1.256637 + uSeed;
+      vec3 radDir = cos(az) * axU + sin(az) * axV;
+      vec3 tangDir = -sin(az) * axU + cos(az) * axV;
+
+      // Sepals hug the closed rosebud tightly, and peel open along the back wall of the 3D flower cup!
+      float len = R3 * mix(0.52, 0.44, uBloom);
+      float halfW = R3 * 0.105 * sin(pow(v, 0.55) * 3.14159) * (1.0 - 0.35 * v);
+
+      float openR = (0.07 + v * 0.36) * R3;
+      float openFwd = (-0.025 + pow(v, 1.2) * 0.16 - pow(v, 2.5) * 0.08) * R3;
+      float closedR = (0.08 + sin(v * 2.3) * 0.25) * R3;
+      float closedFwd = (0.02 + v * 0.48) * R3;
+
+      float rOut = mix(closedR, openR, uBloom);
+      float zFwd = mix(closedFwd, openFwd, uBloom);
+
+      vec3 wp = apex + radDir * rOut + tangDir * (s * halfW) + cupAxis * zFwd;
+      vec3 norm = normalize(radDir * 0.75 - cupAxis * 0.55 + tangDir * (s * 0.25));
+      vWorld = wp;
+      vRim = 1.0 - abs(dot(norm, normalize(uCamPos - wp)));
       gl_Position = uViewProj * vec4(wp, 1.0);
     }
   `;
@@ -613,13 +725,17 @@
     uniform float uHoloMix;
     uniform float uScanWave;
     void main() {
-      vec3 base = mix(vec3(0.11, 0.19, 0.13), vec3(0.24, 0.36, 0.24), vGrid.y);
-      base += vec3(0.12, 0.20, 0.16) * pow(vRim, 2.0);
+      // Soft 3D studio shading matching the authentic olive-sage tones of the photograph stem
+      vec3 darkSage = vec3(0.08, 0.14, 0.09);
+      vec3 midOlive = vec3(0.20, 0.30, 0.19);
+      float centerShade = 1.0 - vRim * 0.42;
+      vec3 base = mix(darkSage, midOlive, vGrid.y * 0.85 + 0.15) * centerShade;
+      base += vec3(0.14, 0.22, 0.17) * pow(vRim, 2.4);
       if (uHoloMix > 0.01) {
         float wave = exp(-pow((vWorld.y - uScanWave) * 7.5, 2.0));
-        base = mix(base, vec3(0.22, 0.72, 0.76), 0.32 * uHoloMix) + vec3(0.4, 0.9, 1.0) * wave * 0.3 * uHoloMix;
+        base = mix(base, vec3(0.18, 0.58, 0.62), 0.24 * uHoloMix) + vec3(0.38, 0.88, 1.0) * wave * 0.28 * uHoloMix;
       }
-      fragColor = vec4(base, 0.94);
+      fragColor = vec4(base, 0.98);
     }
   `;
 
@@ -690,17 +806,28 @@
       float flutter = sin(uTime * 2.4 + uSeed * 3.1 + theta * 3.0) * 0.009 * uPetalBloom;
       float scaleOpen = 1.0 + (breath + flutter + uHoverPulse * 0.045) * r;
 
-      // Continuous 3D botanical bowl curvature + gentle 5-petal wave + natural 3D facing tilt!
+      // Deep sculptural 3D botanical chalice/cup curvature + ruffled 5-petal wave + organic 3D facing tilt!
+      // NOTE: Depends ONLY on (r, theta) -> 100% continuous across all 5 feathered petals (ZERO 3D SEAMS!)
       vec2 faceWorld2 = vec2(cos(uFaceAngle), -sin(uFaceAngle));
       float R3 = max(uRadii.y * 2.0, 0.10);
-      float bowlZ = (pow(clamp(r, 0.0, 1.1), 1.38) * 0.34 - 0.06) * R3 * (1.0 - 0.25 * uTilt);
-      float lobeWave = sin(theta * 5.0 + uSeed * 2.0) * 0.045 * R3 * r * r;
-      float tiltPlane = dot(normalize(vec2(openX, openY) + vec2(0.0001)), faceWorld2) * (-uTilt * 0.26 * R3 * r);
+      float rCl = clamp(r, 0.0, 1.10);
+      float uR = clamp(rCl / 1.08, 0.0, 1.0);
+
+      // Deep conical funnel at center (-0.22 * R3 seated inside green receptacle!) curving forward
+      // into a full voluptuous 3D petal bowl (+0.34 * R3) with gently recurved/reflexed outer rim!
+      float bowlZ = (-0.22 + 0.60 * sin(pow(uR, 0.72) * 1.80)) * R3;
+      float lobeWave = (sin(theta * 5.0 + uSeed * 2.0) * 0.085 + cos(theta * 10.0 - uSeed) * 0.028) * R3 * uR * uR;
+      // Natural 3D blossom tilt so at 90-deg side view the 6 flowers angle organically instead of flat parallel plates!
+      float tiltMag = 0.20 + 0.34 * uTilt;
+      float tiltPlane = dot(vec2(openX, openY), faceWorld2) * (-tiltMag);
       vec3 posOpen = vec3(openX * scaleOpen, openY * scaleOpen, bowlZ + lobeWave + tiltPlane);
 
-      // Surface normal of the open 3D bowl
-      vec3 radialOut = normalize(vec3(openX, openY, 0.001));
-      vec3 normOpen = normalize(vec3(-radialOut.x * r * 0.38, -radialOut.y * r * 0.38, 1.0));
+      // Accurate 3D chalice surface normal (curves smoothly outward around the bowl!)
+      vec3 radialOut = normalize(vec3(openX, openY, 0.0001));
+      float slopeZ = cos(pow(uR, 0.72) * 1.80) * 0.78;
+      vec3 normOpen = normalize(vec3(-radialOut.x * slopeZ + faceWorld2.x * tiltMag * 0.6,
+                                     -radialOut.y * slopeZ + faceWorld2.y * tiltMag * 0.6,
+                                     1.0));
 
       float closed = 1.0 - clamp(uPetalBloom, 0.0, 1.0);
       float c = pow(closed, 1.04);
@@ -710,7 +837,7 @@
 
       if (uIsCore > 0.5) {
         float coreS = mix(0.32, 1.0, smoothstep(0.08, 0.88, uGlobalBloom));
-        localPos = posOpen * vec3(coreS, coreS, 1.0) + vec3(0.0, 0.0, -R3 * 0.04 * closed);
+        localPos = posOpen * vec3(coreS, coreS, 1.0) + (anchor3D - center3D) * (0.26 * c) + vec3(0.0, 0.0, -R3 * 0.04 * closed);
       } else {
         // === SCULPTURAL 3D TAPERED TULIP/ROSEBUD DOME (ELEGANT POINTED TIP, ZERO MARBLE BALL!) ===
         // Bud pointing axis leans gracefully upward & outward along the branch for ALL 6 flowers!
@@ -781,6 +908,7 @@
     uniform float uHoloMix;
     uniform float uWarmPulse;
     uniform float uScanWave;
+    uniform float uDepthOnly;
     uniform vec3 uGlowColor;
 
     vec3 prismPalette(float t) {
@@ -792,18 +920,37 @@
       vec4 tex = texture(uTex, vTexUv);
       if (tex.a < 0.004) discard;
 
-      float lumMask = smoothstep(0.05, 0.22, max(tex.r, max(tex.g, tex.b)));
+      float maxRgb = max(tex.r, max(tex.g, tex.b));
+      float lumMask = smoothstep(0.06, 0.24, maxRgb);
       float alpha = tex.a * vWeight * lumMask;
+      if (uDepthOnly > 0.5) {
+        if (alpha < 0.62) discard;
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+      }
       if (alpha < 0.003) discard;
 
       vec3 col = tex.rgb;
+      // Lift any dark muddy edge pixels toward clean translucent ice-blue (fixes dark spots at 90-deg grazing view!)
+      float rawLum = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(uGlowColor * 0.72, col, smoothstep(0.12, 0.42, rawLum));
+
       float closed = 1.0 - clamp(vPetalBloom, 0.0, 1.0);
 
       vec3 N = normalize(vNormal);
       vec3 V = normalize(uCamPos - vWorld);
-      if (dot(N, V) < 0.0) N = -N; // two-sided silky translucent petals when orbiting 3D!
+      float frontDot = dot(N, V);
+      float backSide = smoothstep(0.08, -0.18, frontDot); // 1.0 when viewing the back/abaxial side of the flower!
+      if (frontDot < 0.0) N = -N;
       float ndotv = clamp(dot(N, V), 0.0, 1.0);
       float fresnel = pow(1.0 - ndotv, 2.2);
+
+      // Abaxial (back-of-flower) shading: replace 2D inner yellow stamen pixels on the back center
+      // with cool pearlescent celadon-ice & subtle sage receptacle tint!
+      if (backSide > 0.01) {
+        vec3 outerBack = mix(vec3(0.56, 0.74, 0.80), uGlowColor * 0.88, smoothstep(0.12, 0.48, vRadial));
+        col = mix(col, mix(outerBack, col * vec3(0.86, 0.93, 1.0), smoothstep(0.20, 0.45, vRadial)), backSide);
+      }
 
       vec3 lightDir = normalize(vec3(-0.32, 0.55, 0.78));
       float lightDot = max(0.0, dot(N, lightDir));
@@ -915,14 +1062,15 @@
 
       vec3 radDir = cos(ang) * tangU + sin(ang) * tangV;
 
-      // Delicate organic 3D golden stamens: short curved golden filaments with warm glowing pollen tips!
+      // Anchor 3D golden stamens deep inside the 3D flower funnel (-0.15 * R3) arching forward (+0.32 * R3) out of the chalice!
       float openSpread = mix(0.15, 1.0, smoothstep(0.18, 0.95, uBloom));
-      float len = R3 * (0.11 + 0.085 * ring) * mix(0.35, 1.0, uBloom);
+      float len = R3 * (0.24 + 0.14 * ring) * mix(0.35, 1.0, uBloom);
       float sway = sin(uTime * 2.1 + ang * 3.0 + uSeed) * 0.002 * t * uBloom;
 
-      vec3 spine = center3D +
-                   radDir * (R3 * 0.03 * ring + pow(t, 1.65) * len * 0.68 * openSpread + sway) +
-                   normalAxis * (sin(t * 1.45) * len * 0.92 + 0.004);
+      vec3 funnelBase = center3D - normalAxis * (0.15 * R3);
+      vec3 spine = funnelBase +
+                   radDir * (R3 * 0.025 * ring + pow(t, 1.55) * len * 0.52 * openSpread + sway) +
+                   normalAxis * (sin(t * 1.48) * len * 1.05);
 
       vec3 rightCam = normalize(cross(uCamPos - spine, normalAxis) + vec3(0.0001));
       float bulb = smoothstep(0.76, 0.94, t);
@@ -1111,7 +1259,9 @@
   const bgProg = createProgram(BG_VS, BG_FS);
   const holoBaseProg = createProgram(HOLO_BASE_VS, HOLO_BASE_FS);
   const stemProg = createProgram(STEM_VS, STEM_FS);
+  const stemTubeProg = createProgram(STEM_TUBE_VS, PEDICEL_FS);
   const pedicelProg = createProgram(PEDICEL_VS, PEDICEL_FS);
+  const calyxProg = createProgram(CALYX_VS, PEDICEL_FS);
   const petalProg = createProgram(PETAL_VS, PETAL_FS);
   const stamenProg = createProgram(STAMEN_VS, STAMEN_FS);
   const domeProg = createProgram(DOME_VS, DOME_FS);
@@ -1173,7 +1323,133 @@
     return { vao, count: idx.length };
   }
   const stemMesh = buildGridMesh2D(stemProg, "aImg", 38, 72);
-  const pedicelMesh = buildGridMesh2D(pedicelProg, "aGrid", 10, 10);
+  const pedicelMesh = buildGridMesh2D(pedicelProg, "aGrid", 14, 14);
+
+  // 3b) Build Solid 3D Cylindrical Main Stem & Branch Tubes (gives round 3D stem volume at 90°/180°!)
+  function build3DStemTubeMesh() {
+    const branches = [
+      // Main S-curve stem from pedestal to crown
+      [
+        [0.435, 0.996, 0.0085], [0.486, 0.920, 0.0078], [0.504, 0.884, 0.0074],
+        [0.482, 0.814, 0.0068], [0.460, 0.775, 0.0065], [0.468, 0.708, 0.0062],
+        [0.447, 0.638, 0.0058], [0.428, 0.600, 0.0056], [0.415, 0.562, 0.0054],
+        [0.455, 0.495, 0.0050], [0.520, 0.427, 0.0048], [0.548, 0.391, 0.0045],
+        [0.480, 0.321, 0.0042], [0.442, 0.250, 0.0038], [0.432, 0.215, 0.0035],
+        [0.442, 0.182, 0.0032],
+      ],
+      // Lower-right branch to f5 anchor
+      [[0.504, 0.884, 0.0062], [0.538, 0.846, 0.0054], [0.558, 0.814, 0.0048]],
+      // Mid-left curved petiole to f3 anchor
+      [[0.415, 0.562, 0.0050], [0.368, 0.530, 0.0045], [0.326, 0.504, 0.0042]],
+      // Short twig to frost-bud
+      [[0.418, 0.575, 0.0044], [0.388, 0.578, 0.0040], [0.362, 0.578, 0.0055]],
+    ];
+
+    const verts = []; // imgX, imgY, rad, nx, ny, nz, v
+    const idx = [];
+    const radSegs = 12;
+
+    branches.forEach((pts) => {
+      // Catmull-Rom interpolation
+      const samples = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+        const steps = 6;
+        for (let s = 0; s < steps; s++) {
+          const t = s / steps, t2 = t * t, t3 = t2 * t;
+          const out = [0, 0, 0];
+          for (let k = 0; k < 3; k++) {
+            out[k] = 0.5 * (2 * p1[k] + (-p0[k] + p2[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2 + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3);
+          }
+          samples.push(out);
+        }
+      }
+      samples.push(pts[pts.length - 1]);
+
+      const baseV = verts.length / 7;
+      for (let i = 0; i < samples.length; i++) {
+        const cur = samples[i];
+        const prev = samples[Math.max(0, i - 1)];
+        const next = samples[Math.min(samples.length - 1, i + 1)];
+        const wPrev = imgToWorld3DJS(prev[0], prev[1], 0, 0, 0, 0);
+        const wNext = imgToWorld3DJS(next[0], next[1], 0, 0, 0, 0);
+        let tx = wNext[0] - wPrev[0], ty = wNext[1] - wPrev[1], tz = wNext[2] - wPrev[2];
+        const tl = Math.hypot(tx, ty, tz) || 1;
+        tx /= tl; ty /= tl; tz /= tl;
+        // Orthonormal ring basis around 3D stem tangent
+        let ux = -tz, uy = 0, uz = tx;
+        const ul = Math.hypot(ux, uy, uz) || 1;
+        ux /= ul; uz /= ul;
+        const vx = ty * uz - tz * uy, vy = tz * ux - tx * uz, vz = tx * uy - ty * ux;
+
+        for (let j = 0; j <= radSegs; j++) {
+          const a = (j / radSegs) * Math.PI * 2;
+          const ca = Math.cos(a), sa = Math.sin(a);
+          const nx = ux * ca + vx * sa;
+          const ny = uy * ca + vy * sa;
+          const nz = uz * ca + vz * sa;
+          verts.push(cur[0], cur[1], cur[2], nx, ny, nz, i / Math.max(1, samples.length - 1));
+        }
+      }
+      const stride = radSegs + 1;
+      for (let i = 0; i < samples.length - 1; i++) {
+        for (let j = 0; j < radSegs; j++) {
+          const a = baseV + i * stride + j, b = a + 1, c = a + stride, d = c + 1;
+          idx.push(a, b, d, a, d, c);
+        }
+      }
+    });
+
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+    const ebo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+    const STR = 7 * 4;
+    const locI = gl.getAttribLocation(stemTubeProg, "aTubeImg");
+    const locN = gl.getAttribLocation(stemTubeProg, "aTubeNorm");
+    const locV = gl.getAttribLocation(stemTubeProg, "aTubeV");
+    gl.enableVertexAttribArray(locI); gl.vertexAttribPointer(locI, 3, gl.FLOAT, false, STR, 0);
+    gl.enableVertexAttribArray(locN); gl.vertexAttribPointer(locN, 3, gl.FLOAT, false, STR, 12);
+    gl.enableVertexAttribArray(locV); gl.vertexAttribPointer(locV, 1, gl.FLOAT, false, STR, 24);
+    return { vao, count: idx.length };
+  }
+  const stemTubeMesh = build3DStemTubeMesh();
+
+  // 3c) Build 5-Sepal 3D Calyx Cup Mesh (5 pointed sepals in one draw call per flower!)
+  function buildCalyxCupMesh(segV = 8) {
+    const verts = []; // s [-1..1], v [0..1], sepalIdx [0..4]
+    const idx = [];
+    let vBase = 0;
+    for (let sIdx = 0; sIdx < 5; sIdx++) {
+      for (let j = 0; j <= segV; j++) {
+        const v = j / segV;
+        verts.push(-1, v, sIdx, 0, v, sIdx, 1, v, sIdx);
+      }
+      for (let j = 0; j < segV; j++) {
+        const a = vBase + j * 3;
+        idx.push(a, a + 1, a + 4, a, a + 4, a + 3);
+        idx.push(a + 1, a + 2, a + 5, a + 1, a + 5, a + 4);
+      }
+      vBase += (segV + 1) * 3;
+    }
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+    const ebo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(calyxProg, "aCalyx");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+    return { vao, count: idx.length };
+  }
+  const calyxMesh = buildCalyxCupMesh(8);
 
   // 4) Partition-of-unity 3D Petal Sector Meshes
   function buildPetalSectorMesh(angStart, angEnd, featherRad, rInner, rOuter, segR, segA, isCore) {
@@ -2236,11 +2512,29 @@
       tex: gl.getUniformLocation(stemProg, "uTex"),
       bloomAvg: gl.getUniformLocation(stemProg, "uBloomAvg"),
     },
+    stemTube: {
+      ...cacheCommon3D(stemTubeProg),
+    },
     pedicel: {
       ...cacheCommon3D(pedicelProg),
       stemAnchor: gl.getUniformLocation(pedicelProg, "uStemAnchor"),
       flowerCenter: gl.getUniformLocation(pedicelProg, "uFlowerCenter"),
+      radii: gl.getUniformLocation(pedicelProg, "uRadii"),
       zBoost: gl.getUniformLocation(pedicelProg, "uZBoost"),
+      tilt: gl.getUniformLocation(pedicelProg, "uTilt"),
+      faceAngle: gl.getUniformLocation(pedicelProg, "uFaceAngle"),
+      bloom: gl.getUniformLocation(pedicelProg, "uBloom"),
+    },
+    calyx: {
+      ...cacheCommon3D(calyxProg),
+      stemAnchor: gl.getUniformLocation(calyxProg, "uStemAnchor"),
+      flowerCenter: gl.getUniformLocation(calyxProg, "uFlowerCenter"),
+      radii: gl.getUniformLocation(calyxProg, "uRadii"),
+      zBoost: gl.getUniformLocation(calyxProg, "uZBoost"),
+      tilt: gl.getUniformLocation(calyxProg, "uTilt"),
+      faceAngle: gl.getUniformLocation(calyxProg, "uFaceAngle"),
+      bloom: gl.getUniformLocation(calyxProg, "uBloom"),
+      seed: gl.getUniformLocation(calyxProg, "uSeed"),
     },
     petal: {
       ...cacheCommon3D(petalProg),
@@ -2262,6 +2556,7 @@
       texSize: gl.getUniformLocation(petalProg, "uTexSize"),
       warmCore: gl.getUniformLocation(petalProg, "uWarmCore"),
       glowColor: gl.getUniformLocation(petalProg, "uGlowColor"),
+      depthOnly: gl.getUniformLocation(petalProg, "uDepthOnly"),
     },
     stamen: {
       ...cacheCommon3D(stamenProg),
@@ -2452,8 +2747,9 @@
   }
 
   function renderFrame() {
+    gl.depthMask(true);
     gl.clearColor(0.002, 0.004, 0.01, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
     // Build 3D Perspective ViewProjection Matrix
     const aspect = width / Math.max(height, 1);
@@ -2554,8 +2850,53 @@
       gl.disable(gl.CULL_FACE);
     }
 
-    // --- 5) 3D Stem & Foliage + 3D Cylindrical Pedicel Necks ---
+    // --- 5) Hardware Depth-Tested 3D Botanical Skeleton (Stem Cylinder, Flush Pedicels, Receptacles & Calyx Sepals!) ---
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    // 5a) Solid 3D Cylindrical Main Stem & Sub-Branch Tubes (round 3D stem from any 90°/180° angle!)
+    gl.useProgram(stemTubeProg);
+    applyCommon3D(U.stemTube, vp, camPos);
+    gl.bindVertexArray(stemTubeMesh.vao);
+    gl.drawElements(gl.TRIANGLES, stemTubeMesh.count, gl.UNSIGNED_SHORT, 0);
+
+    // 5b) Flush 3D Curved Pedicels + Swollen Green Hypanthium Receptacle Cups
+    gl.useProgram(pedicelProg);
+    applyCommon3D(U.pedicel, vp, camPos);
+    gl.bindVertexArray(pedicelMesh.vao);
+    flowerRigs.forEach((rig) => {
+      const f = rig.data;
+      gl.uniform2f(U.pedicel.stemAnchor, f.stemAnchor[0], f.stemAnchor[1]);
+      gl.uniform2f(U.pedicel.flowerCenter, f.cx, f.cy);
+      gl.uniform2f(U.pedicel.radii, f.rx, f.ry);
+      gl.uniform1f(U.pedicel.zBoost, rig.zBoost);
+      gl.uniform1f(U.pedicel.tilt, f.tilt);
+      gl.uniform1f(U.pedicel.faceAngle, degToRad(f.faceAngle));
+      gl.uniform1f(U.pedicel.bloom, rig.bloom);
+      gl.drawElements(gl.TRIANGLES, pedicelMesh.count, gl.UNSIGNED_SHORT, 0);
+    });
+
+    // 5c) 5 Pointed 3D Olive-Green Calyx Sepals Cradling the Back of Every Blossom
+    gl.useProgram(calyxProg);
+    applyCommon3D(U.calyx, vp, camPos);
+    gl.bindVertexArray(calyxMesh.vao);
+    flowerRigs.forEach((rig) => {
+      const f = rig.data;
+      gl.uniform2f(U.calyx.stemAnchor, f.stemAnchor[0], f.stemAnchor[1]);
+      gl.uniform2f(U.calyx.flowerCenter, f.cx, f.cy);
+      gl.uniform2f(U.calyx.radii, f.rx, f.ry);
+      gl.uniform1f(U.calyx.zBoost, rig.zBoost);
+      gl.uniform1f(U.calyx.tilt, f.tilt);
+      gl.uniform1f(U.calyx.faceAngle, degToRad(f.faceAngle));
+      gl.uniform1f(U.calyx.bloom, rig.bloom);
+      gl.uniform1f(U.calyx.seed, rig.seed);
+      gl.drawElements(gl.TRIANGLES, calyxMesh.count, gl.UNSIGNED_SHORT, 0);
+    });
+
+    // 5d) Photo-Textured Leaves & Feathery Frost-Bud (depth-tested without blocking soft alpha edges)
+    gl.depthMask(false);
     gl.useProgram(stemProg);
     applyCommon3D(U.stem, vp, camPos);
     gl.uniform1f(U.stem.bloomAvg, globalBloom);
@@ -2565,26 +2906,17 @@
     gl.bindVertexArray(stemMesh.vao);
     gl.drawElements(gl.TRIANGLES, stemMesh.count, gl.UNSIGNED_SHORT, 0);
 
-    gl.useProgram(pedicelProg);
-    applyCommon3D(U.pedicel, vp, camPos);
-    gl.bindVertexArray(pedicelMesh.vao);
-    flowerRigs.forEach((rig) => {
-      const f = rig.data;
-      gl.uniform2f(U.pedicel.stemAnchor, f.stemAnchor[0], f.stemAnchor[1]);
-      gl.uniform2f(U.pedicel.flowerCenter, f.cx, f.cy);
-      gl.uniform1f(U.pedicel.zBoost, rig.zBoost);
-      gl.drawElements(gl.TRIANGLES, pedicelMesh.count, gl.UNSIGNED_SHORT, 0);
-    });
-
-    // --- 6) Dynamic 3D Depth-Sorted Flowers (Petals + 3D Protruding Golden Stamens!) ---
+    // --- 6) Dynamic 3D Depth-Sorted Flowers (Deep 3D Chalice Petals + 3D Golden Stamens!) ---
     const sortedRigs = flowerRigs.slice().sort((a, b) => b.camDistSq - a.camDistSq);
 
     sortedRigs.forEach((rig) => {
       const f = rig.data;
+      gl.depthMask(false);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(petalProg);
       applyCommon3D(U.petal, vp, camPos);
       gl.uniform1i(U.petal.tex, 0);
+      gl.uniform1f(U.petal.depthOnly, 0.0);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, rig.texInfo.tex);
 
@@ -2610,7 +2942,7 @@
       gl.bindVertexArray(rig.coreMesh.vao);
       gl.drawElements(gl.TRIANGLES, rig.coreMesh.count, gl.UNSIGNED_SHORT, 0);
 
-      // 6b) Nested 3D teardrop/bowl petals
+      // 6b) Nested 3D teardrop/chalice petals
       gl.uniform1f(U.petal.isCore, 0.0);
       const drawOrder = rig.petals.slice().sort((a, b) => a.layerOffset - b.layerOffset);
       for (const p of drawOrder) {
@@ -2621,7 +2953,7 @@
         gl.drawElements(gl.TRIANGLES, p.mesh.count, gl.UNSIGNED_SHORT, 0);
       }
 
-      // 6c) 3D Volumetric Golden Stamen Crown protruding out of open blossom!
+      // 6c) 3D Volumetric Golden Stamen Crown emerging from deep inside the 3D flower chalice!
       if (rig.bloom > 0.14) {
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
         gl.useProgram(stamenProg);
@@ -2636,9 +2968,26 @@
         gl.bindVertexArray(sharedStamenMesh.vao);
         gl.drawElements(gl.TRIANGLES, sharedStamenMesh.count, gl.UNSIGNED_SHORT, 0);
       }
+
+      // 6d) Solid-interior Z-buffer stamp so overlapping blossoms (e.g. crown f0 vs f1 at 90°) resolve cleanly in 3D!
+      gl.useProgram(petalProg);
+      gl.uniform1f(U.petal.depthOnly, 1.0);
+      gl.colorMask(false, false, false, false);
+      gl.depthMask(true);
+      for (const p of drawOrder) {
+        gl.uniform1f(U.petal.petalBloom, p.bloom);
+        gl.uniform1f(U.petal.petalMid, p.mesh.mid);
+        gl.uniform1f(U.petal.layerOffset, p.layerOffset);
+        gl.bindVertexArray(p.mesh.vao);
+        gl.drawElements(gl.TRIANGLES, p.mesh.count, gl.UNSIGNED_SHORT, 0);
+      }
+      gl.colorMask(true, true, true, true);
+      gl.depthMask(false);
     });
 
     // --- 7) 3D Particles (Stars, Orbiting Fireflies, Falling Petals & Romantic Heart Bursts) ---
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
     let n = 0;
     for (let i = 0; i < particles.length && n < MAX_PARTICLES; i++) {
