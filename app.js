@@ -2144,8 +2144,12 @@
     whisperTitle.textContent = rig.lore.title;
     whisperQuote.textContent = rig.lore.quote;
     const willClose = (rig.manualOverride ? rig.targetBloom : rig.bloom) > 0.5;
-    btnToggleSingle.textContent = willClose ? "Kuncupkan Kelopak Ini" : "Mekarkan Kelopak Ini";
-    whisperCard.classList.remove("hidden");
+    btnToggleSingle.textContent = willClose ? "Kuncupkan" : "Mekarkan";
+    btnToggleSingle.classList.remove("hidden");
+    btnCloseWhisper.classList.remove("hidden");
+    document.querySelectorAll(".blossom-row").forEach((row) => {
+      row.classList.toggle("selected", Number(row.dataset.idx) === idx);
+    });
 
     // Gently angle the 3D camera toward the chosen blossom relative to current orbit
     const [wx] = imgToWorld3DJS(rig.data.cx, rig.data.cy, rig.zBoost, elapsedTime, breezeX, breezeY);
@@ -2153,8 +2157,12 @@
   }
 
   btnCloseWhisper.addEventListener("click", () => {
-    whisperCard.classList.add("hidden");
     activeFlowerIdx = -1;
+    whisperTitle.textContent = "Jantung Musim Dingin";
+    whisperQuote.textContent = "“Kelopak cahaya yang mekar perlahan — menyimpan hangat di tengah malam.”";
+    btnToggleSingle.classList.add("hidden");
+    btnCloseWhisper.classList.add("hidden");
+    document.querySelectorAll(".blossom-row").forEach((r) => r.classList.remove("selected"));
   });
 
   btnToggleSingle.addEventListener("click", () => {
@@ -2163,9 +2171,165 @@
     const nextOpen = rig.bloom <= 0.5;
     rig.manualOverride = true;
     rig.targetBloom = nextOpen ? 1 : 0;
-    btnToggleSingle.textContent = nextOpen ? "Kuncupkan Kelopak Ini" : "Mekarkan Kelopak Ini";
+    btnToggleSingle.textContent = nextOpen ? "Kuncupkan" : "Mekarkan";
     playFlowerChord(activeFlowerIdx, 0.09);
   });
+
+  // ---------------------------------------------------------------------------
+  // Observatory HUD Telemetry, Blossom Registry Clicks & Live Muted Waveforms
+  // ---------------------------------------------------------------------------
+  const hudBloomBig = document.getElementById("hudBloomBig");
+  const hudStateTag = document.getElementById("hudStateTag");
+  const hudOpenCount = document.getElementById("hudOpenCount");
+  const hudYawVal = document.getElementById("hudYawVal");
+  const hudPitchVal = document.getElementById("hudPitchVal");
+  const hudWarmVal = document.getElementById("hudWarmVal");
+  const hudWarmChip = document.getElementById("hudWarmChip");
+  const btnToggleHud = document.getElementById("btnToggleHud");
+  const chartBloomEl = document.getElementById("chartBloom");
+  const chartWindEl = document.getElementById("chartWind");
+  const blossomPctEls = {};
+  document.querySelectorAll(".b-pct").forEach((el) => {
+    blossomPctEls[Number(el.dataset.pct)] = el;
+  });
+
+  document.querySelectorAll(".blossom-row").forEach((row) => {
+    row.addEventListener("click", () => {
+      const idx = Number(row.dataset.idx);
+      const rig = flowerRigs[idx];
+      if (!rig) return;
+      rig.hoverPulse = 1.0;
+      const [wx, wy, wz] = imgToWorld3DJS(rig.data.cx, rig.data.cy, rig.zBoost + 0.04, elapsedTime, breezeX, breezeY);
+      spawn3DBurst(wx, wy, wz, rig.data.glowColor, 20, true);
+      playFlowerChord(idx, 0.09);
+      showFlowerWhisper(idx);
+    });
+  });
+
+  if (btnToggleHud) {
+    btnToggleHud.addEventListener("click", () => {
+      document.body.classList.toggle("hud-collapsed");
+      btnToggleHud.classList.toggle("active", !document.body.classList.contains("hud-collapsed"));
+    });
+    btnToggleHud.classList.add("active");
+  }
+
+  // Rolling telemetry history seeded with gentle initial botanical curves
+  const HIST_LEN = 36;
+  const histBloom = Array.from({ length: HIST_LEN }, (_, i) => 0.14 + 0.18 * Math.sin(i * 0.22) + 0.08 * (i / HIST_LEN));
+  const histBreath = Array.from({ length: HIST_LEN }, (_, i) => 0.42 + 0.24 * Math.sin(i * 0.28) + 0.10 * Math.cos(i * 0.51));
+  const histWind = Array.from({ length: HIST_LEN }, (_, i) => 0.34 + 0.22 * Math.sin(i * 0.25 + 1.1) + 0.12 * Math.cos(i * 0.43));
+  const histWarm = Array.from({ length: HIST_LEN }, (_, i) => 0.20 + 0.14 * Math.sin(i * 0.19 + 0.4) + 0.08 * Math.cos(i * 0.37));
+  let hudSampleAccum = 0.09;
+
+  function drawMutedAreaChart(canvasEl, seriesA, seriesB, strokeA, fillA, strokeB, fillB) {
+    if (!canvasEl) return;
+    const ctx = canvasEl.getContext("2d");
+    const w = canvasEl.width;
+    const h = canvasEl.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Subtle horizontal hairline grid (low contrast, matching reference!)
+    ctx.strokeStyle = "rgba(180, 196, 216, 0.07)";
+    ctx.lineWidth = 1;
+    for (let g = 1; g <= 3; g++) {
+      const gy = Math.round((h * g) / 4) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.lineTo(w, gy);
+      ctx.stroke();
+    }
+
+    function drawCurve(arr, strokeCol, fillCol) {
+      const padT = 8, padB = 6;
+      const spanH = h - padT - padB;
+      ctx.beginPath();
+      for (let i = 0; i < arr.length; i++) {
+        const x = (i / (arr.length - 1)) * w;
+        const y = h - padB - clamp(arr[i], 0, 1) * spanH;
+        if (i === 0) ctx.moveTo(x, y);
+        else {
+          const px = ((i - 1) / (arr.length - 1)) * w;
+          const py = h - padB - clamp(arr[i - 1], 0, 1) * spanH;
+          const cx = (px + x) * 0.5;
+          ctx.quadraticCurveTo(px, py, cx, (py + y) * 0.5);
+        }
+      }
+      const lastY = h - padB - clamp(arr[arr.length - 1], 0, 1) * spanH;
+      ctx.lineTo(w, lastY);
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+
+      ctx.lineTo(w, h - padB);
+      ctx.lineTo(0, h - padB);
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(0, padT, 0, h - padB);
+      grad.addColorStop(0, fillCol);
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+
+    drawCurve(seriesA, strokeA, fillA);
+    drawCurve(seriesB, strokeB, fillB);
+  }
+
+  function updateObservatoryHUD(dt) {
+    hudSampleAccum += dt;
+    if (hudSampleAccum < 0.09) return;
+    hudSampleAccum = 0;
+
+    if (hudBloomBig) hudBloomBig.textContent = `${(globalBloom * 100).toFixed(1)}%`;
+    if (hudStateTag) {
+      hudStateTag.textContent =
+        globalBloom > 0.94 ? "MEKAR PENUH" : animMode === "closing" ? "MENUTUP" : "MEMBUKA";
+    }
+    let openCnt = 0;
+    flowerRigs.forEach((rig, idx) => {
+      if (rig.bloom > 0.5) openCnt++;
+      if (blossomPctEls[idx]) blossomPctEls[idx].textContent = `${Math.round(rig.bloom * 100)}%`;
+    });
+    if (hudOpenCount) hudOpenCount.textContent = `${openCnt} / 6`;
+
+    const yawDeg = (((camYaw * 180) / Math.PI) % 360 + 360) % 360;
+    const pitchDeg = Math.round((camPitch * 180) / Math.PI);
+    if (hudYawVal) hudYawVal.textContent = `${Math.round(yawDeg)}°`;
+    if (hudPitchVal) hudPitchVal.textContent = `${pitchDeg}°`;
+
+    const kelvin = Math.round(lerp(3800, 2950, warmPulse));
+    if (hudWarmVal) hudWarmVal.textContent = `${kelvin.toLocaleString("en-US")} K`;
+    if (hudWarmChip) hudWarmChip.textContent = warmPulse > 0.25 ? "HANGAT" : "TENANG";
+
+    // Push smooth telemetry samples
+    const breathVal = 0.42 + 0.26 * Math.sin(elapsedTime * 1.25) + 0.12 * Math.cos(elapsedTime * 2.1);
+    const windMag = clamp(0.24 + Math.hypot(breezeX, breezeY) * 0.45 + 0.16 * Math.sin(elapsedTime * 1.4), 0.05, 0.96);
+    const warmVal = clamp(0.16 + warmPulse * 0.72 + 0.08 * Math.sin(elapsedTime * 1.9), 0.05, 0.96);
+
+    histBloom.shift(); histBloom.push(clamp(0.08 + globalBloom * 0.82, 0.05, 0.95));
+    histBreath.shift(); histBreath.push(clamp(breathVal, 0.08, 0.92));
+    histWind.shift(); histWind.push(windMag);
+    histWarm.shift(); histWarm.push(warmVal);
+
+    drawMutedAreaChart(
+      chartBloomEl,
+      histBreath,
+      histBloom,
+      "rgba(148, 178, 206, 0.58)",
+      "rgba(148, 178, 206, 0.14)",
+      "rgba(196, 152, 166, 0.65)",
+      "rgba(196, 152, 166, 0.16)"
+    );
+    drawMutedAreaChart(
+      chartWindEl,
+      histWind,
+      histWarm,
+      "rgba(148, 178, 206, 0.56)",
+      "rgba(148, 178, 206, 0.15)",
+      "rgba(196, 152, 166, 0.58)",
+      "rgba(196, 152, 166, 0.13)"
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // Timeline & Playback Controls
@@ -2400,6 +2564,9 @@
       setVisualMode("dome");
     } else if (e.key === "3") {
       setVisualMode("natural");
+    } else if (e.key === "h" || e.key === "H") {
+      document.body.classList.toggle("hud-collapsed");
+      if (btnToggleHud) btnToggleHud.classList.toggle("active", !document.body.classList.contains("hud-collapsed"));
     }
   });
 
@@ -2723,6 +2890,8 @@
         if (p.life <= 0) particles.splice(i, 1);
       }
     }
+
+    updateObservatoryHUD(dt);
   }
 
   function isDraggingMovedFar() {
