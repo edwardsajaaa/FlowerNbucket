@@ -1,12 +1,12 @@
 /* =============================================================================
  * bouquet3d.js — True 360° 3D Interactive Blooming Bouquet Engine (WebGL2)
- * Inspired by the user's burlap-wrapped mixed floral bouquet:
- *   - Golden Sunflower, Dual Pink Stargazer Lilies, White Gerbera Daisy,
- *     Velvet Crimson Rose, Peach-Blush Rose, Crimson Gerbera, Orange Mini-Daisies,
- *     Pink Cosmos, Yellow Mums, Foliage Leaves & Berry Sprigs
- *   - Woven Jute/Burlap Cone Wrap, Back Peak, Gingham & Champagne Satin Bow,
- *     and Tucked Cream Greeting Card
- *   - Every flower blooms smoothly from a closed 3D bud to full 3D open blossom!
+ * Complete botanical 3D anatomy from every 360° & top/bottom orbit angle:
+ *   - Every flower has a 3D green calyx/receptacle cup + curved solid 3D green
+ *     cylindrical stem gathered through the ribbon waist down into the lower skirt
+ *   - Dense compound 3-leaflet rose/mum foliage leaves + inner leafy cushion
+ *     + branched lime-gold filler bud sprigs filling the entire bouquet dome
+ *   - Seamless double-wrapped asymmetric florist burlap cone (anti-aliased weave,
+ *     zero intersecting planes, zero hollow gap) + gingham & satin bow + card
  * ============================================================================= */
 (function () {
   "use strict";
@@ -26,7 +26,6 @@
     const cy = Math.cos(ry), sy = Math.sin(ry);
     const cz = Math.cos(rz), sz = Math.sin(rz);
 
-    // R = Ry * Rx * Rz
     const m00 = cy * cz + sy * sx * sz;
     const m01 = -cy * sz + sy * sx * cz;
     const m02 = sy * cx;
@@ -51,6 +50,13 @@
     ]);
   }
 
+  // Extract normalized world +Z forward vector of a flower's model matrix
+  function getForwardFromModel(m) {
+    const fx = m[8], fy = m[9], fz = m[10];
+    const l = Math.hypot(fx, fy, fz) || 1;
+    return [fx / l, fy / l, fz / l];
+  }
+
   function compileShader(gl, type, src) {
     const sh = gl.createShader(type);
     gl.shaderSource(sh, src);
@@ -73,26 +79,22 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 1) Shared Vertex & Fragment Shaders for 3D Bouquet Flowers, Leaves & Wrap
+  // 1) Shared Vertex & Fragment Shaders for 3D Bouquet Flowers, Stems, Leaves & Wrap
   // ---------------------------------------------------------------------------
-  // Per-vertex attributes (interleaved, 14 floats = 56 bytes):
-  //   aPos (vec3): local open 3D position
-  //   aNorm (vec3): local open 3D normal
-  //   aUv (vec2): (u across petal [-1..1] or surface u, v along petal [0..1] or surface v)
-  //   aBudPos (vec3): local closed-bud 3D position
-  //   aMeta (vec3): (partKind, petalAngle/phase, whorlStagger)
-  //
   // partKind codes:
-  //   0 = standard veined petal (sunflower, gerbera, cosmos, daisy, mum)
-  //   1 = stargazer lily tepal (magenta stripe, white rim, dark crimson speckles!)
-  //   2 = velvety rose petal (deep inner heart shading, silk rim)
-  //   3 = sunflower / gerbera textured seed disk (Fibonacci phyllotaxis dots!)
-  //   4 = stamen filament / anther
-  //   5 = green foliage leaf / calyx / filler sprig
-  //   6 = woven jute / burlap cone wrap
-  //   7 = brown-and-cream gingham checkered ribbon
-  //   8 = champagne satin ribbon
-  //   9 = cream greeting card
+  //   0  = standard veined petal (sunflower, gerbera, cosmos, daisy, mum)
+  //   1  = stargazer lily tepal (magenta stripe, white rim, dark crimson speckles)
+  //   2  = velvety rose petal (deep inner heart shading, silk rim)
+  //   3  = sunflower / gerbera textured seed disk (Fibonacci phyllotaxis dots)
+  //   4  = stamen filament / anther
+  //   5  = green foliage leaf (veined & serrated botanical shading)
+  //   6  = woven jute / burlap cone wrap (anti-aliased warp/weft weave)
+  //   7  = brown-and-cream gingham checkered ribbon
+  //   8  = champagne satin ribbon
+  //   9  = cream greeting card
+  //   10 = intrinsic green flower calyx / sepal / receptacle cup (independent of petal color!)
+  //   11 = 3D cylindrical botanical stem & cut pith end
+  //   12 = chartreuse / golden-lime filler sprig buds
   const BOUQUET_VS = `#version 300 es
     in vec3 aPos;
     in vec3 aNorm;
@@ -119,31 +121,30 @@
       float phase = aMeta.y;
       float stagger = aMeta.z;
 
-      // Per-whorl smooth staggered bloom (outer petals open slightly ahead of inner heart!)
       float localB = clamp((uBloom - stagger * 0.28) / max(0.001, 1.0 - stagger * 0.28), 0.0, 1.0);
       localB = localB * localB * (3.0 - 2.0 * localB);
       vBloom = localB;
 
-      // For static parts (wrap, ribbon, card, foliage), keep open pos directly
-      vec3 localPos = (kind >= 5.5) ? aPos : mix(aBudPos, aPos, localB);
+      // Animated parts: petals (0..2), seed disk (3), stamens (4), calyx sepals (10)
+      bool isAnimated = (kind < 4.5) || (kind > 9.5 && kind < 10.5);
+      vec3 localPos = isAnimated ? mix(aBudPos, aPos, localB) : aPos;
 
-      // Gentle living breath & petal flutter when open
+      // Gentle living breath & petal flutter
       if (kind < 4.5) {
-        float breath = sin(uTime * 1.45 + uSeed + phase * 2.0) * 0.016 * aUv.y * (0.25 + 0.75 * localB);
+        float breath = sin(uTime * 1.45 + uSeed + phase * 2.0) * 0.014 * aUv.y * (0.25 + 0.75 * localB);
         localPos += aNorm * (breath + uHoverPulse * 0.022 * aUv.y);
       }
 
-      // Compute approximate bud normal by blending outward radial direction with open normal
       vec3 budNorm = normalize(vec3(aBudPos.x, aBudPos.y, aBudPos.z * 0.35 + 0.02) + vec3(0.0, 0.0, 0.001));
-      vec3 localNorm = (kind >= 5.5) ? aNorm : normalize(mix(budNorm, aNorm, localB));
+      vec3 localNorm = isAnimated ? normalize(mix(budNorm, aNorm, localB)) : aNorm;
 
       vec4 wp4 = uModel * vec4(localPos, 1.0);
       vec3 wp = wp4.xyz;
 
-      // Subtle cohesive bouquet breeze sway (stronger higher up, anchored at bottom ribbon waist!)
-      float swayH = clamp((wp.y + 0.45) * 0.85, 0.0, 1.2);
-      float swayX = (sin(uTime * 0.95 + wp.y * 1.8) * 0.009 + uBreeze.x * 0.018) * swayH;
-      float swayZ = (cos(uTime * 0.82 + wp.x * 2.1) * 0.007 + uBreeze.y * 0.012) * swayH;
+      // Cohesive bouquet breeze sway (anchored firmly at ribbon waist y = -0.35)
+      float swayH = clamp((wp.y + 0.38) * 0.82, 0.0, 1.2);
+      float swayX = (sin(uTime * 0.95 + wp.y * 1.8) * 0.008 + uBreeze.x * 0.016) * swayH;
+      float swayZ = (cos(uTime * 0.82 + wp.x * 2.1) * 0.006 + uBreeze.y * 0.011) * swayH;
       wp.x += swayX;
       wp.z += swayZ;
 
@@ -205,7 +206,7 @@
       vec3 L1 = normalize(vec3(-0.35, 0.68, 0.72));
       vec3 L2 = normalize(vec3(0.58, 0.22, -0.55));
       float diff1 = max(0.0, dot(N, L1));
-      float wrapDiff = clamp((dot(N, L1) + 0.42) / 1.42, 0.0, 1.0);
+      float wrapDiff = clamp((dot(N, L1) + 0.45) / 1.45, 0.0, 1.0);
       float backRim = max(0.0, dot(N, L2)) * 0.35;
       vec3 H1 = normalize(L1 + V);
       float spec = pow(max(0.0, dot(N, H1)), 28.0);
@@ -214,33 +215,29 @@
 
       if (kind < 0.5) {
         // === 0: Veined Flower Petal (Sunflower, Gerbera, Orange Daisy, Pink Cosmos, Yellow Mum) ===
-        vec3 baseToMid = mix(uColorBase, uColorMid, smoothstep(0.0, 0.42, v));
-        col = mix(baseToMid, uColorTip, smoothstep(0.45, 0.98, v));
-        // Longitudinal botanical veins
+        vec3 baseToMid = mix(uColorBase, uColorMid, smoothstep(0.0, 0.38, v));
+        col = mix(baseToMid, uColorTip, smoothstep(0.42, 0.98, v));
         float vein = sin(u * 18.0) * 0.5 + 0.5;
         float centerCrease = exp(-u * u * 16.0);
         col *= 0.93 + 0.09 * vein - 0.05 * centerCrease * (1.0 - v * 0.5);
-        // Subtle subsurface warmth & wrap lighting
-        float sss = pow(1.0 - ndotv, 1.8) * 0.22 + (isBack ? 0.14 : 0.0);
-        col = col * (0.34 + 0.76 * wrapDiff + backRim * 0.45) + col * sss + vec3(1.0, 0.96, 0.92) * spec * 0.12;
+        // Slightly cooler/softer underside tint when viewing back of petal
+        if (isBack) col *= vec3(0.92, 0.94, 0.88);
+        float sss = pow(1.0 - ndotv, 1.8) * 0.22 + (isBack ? 0.12 : 0.0);
+        col = col * (0.36 + 0.74 * wrapDiff + backRim * 0.45) + col * sss + vec3(1.0, 0.96, 0.92) * spec * 0.12;
 
       } else if (kind < 1.5) {
-        // === 1: Stargazer Pink Lily Tepal (deep magenta center, crisp white edges, dark speckles!) ===
+        // === 1: Stargazer Pink Lily Tepal (deep magenta center, crisp white edges, dark speckles) ===
         float edgeDist = abs(u);
-        // White ruffled margin along edges & very tip
-        float whiteRim = smoothstep(0.62, 0.92, edgeDist) + smoothstep(0.86, 1.0, v) * 0.7;
+        float whiteRim = smoothstep(0.60, 0.90, edgeDist) + smoothstep(0.86, 1.0, v) * 0.7;
         whiteRim = clamp(whiteRim, 0.0, 1.0);
-        // Deep magenta central midrib stripe
         float midStripe = exp(-edgeDist * edgeDist * 14.0) * (1.0 - v * 0.35);
-        // Lime-cream throat at the very base
-        float throat = smoothstep(0.22, 0.0, v);
+        float throat = smoothstep(0.20, 0.0, v);
 
         vec3 bodyPink = mix(uColorMid, uColorBase, midStripe * 0.78);
-        bodyPink = mix(bodyPink, vec3(0.86, 0.92, 0.62), throat * 0.65);
+        bodyPink = mix(bodyPink, vec3(0.62, 0.78, 0.38), throat * 0.72);
         col = mix(bodyPink, uColorTip, whiteRim);
 
-        // Authentic Stargazer dark-crimson speckles along lower-mid throat
-        if (v > 0.12 && v < 0.68 && edgeDist < 0.68) {
+        if (!isBack && v > 0.12 && v < 0.68 && edgeDist < 0.68) {
           vec2 cell = floor(vec2(u * 14.0, v * 22.0));
           vec2 f = fract(vec2(u * 14.0, v * 22.0)) - 0.5;
           float rnd = hash21(cell + vec2(vMeta.y * 7.0, 3.1));
@@ -251,99 +248,141 @@
             col = mix(col, vec3(0.36, 0.02, 0.14), spot * 0.82);
           }
         }
+        if (isBack) {
+          // Outer back of lily tepal has pearly blush-pink with pale-green midrib!
+          col = mix(col * 0.92 + vec3(0.06, 0.05, 0.06), vec3(0.55, 0.72, 0.38), exp(-edgeDist * edgeDist * 26.0) * (1.0 - v * 0.65) * 0.55);
+        }
         float vein = sin(u * 24.0) * 0.03;
-        col = col * (0.36 + 0.74 * wrapDiff + vein + backRim * 0.45) + vec3(1.0, 0.88, 0.94) * (spec * 0.18 + fresnel * 0.16);
+        col = col * (0.38 + 0.72 * wrapDiff + vein + backRim * 0.45) + vec3(1.0, 0.88, 0.94) * (spec * 0.18 + fresnel * 0.16);
 
       } else if (kind < 2.5) {
-        // === 2: Velvety Multi-Whorl Rose Petal (Deep Burgundy or Soft Peach-Blush) ===
-        float whorlAO = mix(0.64, 1.05, smoothstep(0.0, 0.65, v));
+        // === 2: Velvety Multi-Whorl Rose Petal ===
+        float whorlAO = mix(0.66, 1.05, smoothstep(0.0, 0.65, v));
         vec3 baseCol = mix(uColorBase, uColorMid, smoothstep(0.05, 0.65, v));
         baseCol = mix(baseCol, uColorTip, smoothstep(0.72, 1.0, v));
-        // Soft velvety sheen on curved petal rims
         float velvetRim = pow(1.0 - ndotv, 2.0) * 0.28;
-        col = baseCol * whorlAO * (0.32 + 0.78 * wrapDiff + backRim * 0.4) + uColorTip * velvetRim + vec3(1.0, 0.92, 0.90) * spec * 0.10;
+        col = baseCol * whorlAO * (0.34 + 0.76 * wrapDiff + backRim * 0.4) + uColorTip * velvetRim + vec3(1.0, 0.92, 0.90) * spec * 0.10;
 
       } else if (kind < 3.5) {
         // === 3: Textured Seed Disk (Sunflower & Gerbera Center) ===
         float r = clamp(v, 0.0, 1.0);
         float ang = u;
-        // Procedural phyllotaxis seed bumps
         float spiral1 = sin(ang * 21.0 + r * 38.0);
         float spiral2 = sin(ang * 13.0 - r * 32.0);
         float seeds = smoothstep(-0.3, 0.7, spiral1 * spiral2);
-        // Dark espresso center with golden pollen ring near outer edge
         float goldRing = smoothstep(0.55, 0.88, r) * (1.0 - smoothstep(0.92, 1.0, r));
         vec3 diskCol = mix(uColorBase, uColorMid, seeds * 0.75 + r * 0.22);
         diskCol = mix(diskCol, uColorTip, goldRing * (0.55 + 0.45 * seeds));
-        col = diskCol * (0.35 + 0.78 * diff1 + backRim * 0.3) + uColorTip * spec * 0.12 * goldRing;
+        col = diskCol * (0.36 + 0.76 * diff1 + backRim * 0.3) + uColorTip * spec * 0.12 * goldRing;
 
       } else if (kind < 4.5) {
         // === 4: 3D Lily Stamen Filament & Rust-Brown Anther ===
         float isAnther = smoothstep(0.80, 0.90, v);
-        vec3 stCol = mix(uColorBase, uColorTip, isAnther);
+        vec3 stCol = mix(vec3(0.72, 0.84, 0.42), vec3(0.46, 0.18, 0.08), isAnther);
         col = stCol * (0.45 + 0.65 * wrapDiff) + vec3(1.0, 0.92, 0.74) * spec * 0.16;
 
       } else if (kind < 5.5) {
-        // === 5: Botanical Foliage Leaf & Filler Sprigs ===
-        float midrib = exp(-u * u * 26.0);
-        float latVein = sin((v * 14.0 - abs(u) * 8.0) * 3.14159) * 0.5 + 0.5;
-        vec3 leafCol = mix(uColorBase, uColorMid, smoothstep(0.0, 0.75, v));
-        leafCol = mix(leafCol, uColorTip, midrib * 0.35 + latVein * 0.08);
-        col = leafCol * (0.32 + 0.74 * wrapDiff + backRim * 0.35) + vec3(0.76, 0.88, 0.64) * spec * 0.10;
+        // === 5: Botanical Foliage Leaf (Rich Veined Rose / Chrysanthemum / Eucalyptus Leaf) ===
+        // Serrated rose-leaf tooth discard along outer margins!
+        float toothWave = sin(v * 34.0) * 0.065 * smoothstep(0.12, 0.35, v) * (1.0 - smoothstep(0.88, 1.0, v));
+        if (abs(u) > 0.93 + toothWave) discard;
+
+        float midrib = exp(-u * u * 34.0) * (1.0 - v * 0.25);
+        float latVein = pow(0.5 + 0.5 * sin((v * 11.0 - abs(u) * 5.5) * 6.28318), 3.0);
+        vec3 leafCol = mix(uColorBase, uColorMid, smoothstep(0.0, 0.72, v));
+        leafCol = mix(leafCol, uColorTip, midrib * 0.48 + latVein * 0.14 * (1.0 - abs(u) * 0.5));
+        if (isBack) leafCol = mix(leafCol, vec3(0.26, 0.42, 0.22), 0.35);
+        // Waxy leaf cuticle sheen
+        float leafSpec = pow(max(0.0, dot(N, H1)), 22.0) * 0.18;
+        col = leafCol * (0.34 + 0.74 * wrapDiff + backRim * 0.38) + vec3(0.82, 0.94, 0.70) * (leafSpec + fresnel * 0.10);
 
       } else if (kind < 6.5) {
-        // === 6: Woven Jute / Burlap Hessian Wrapping ===
-        float wU = u * 96.0;
-        float wV = v * 96.0;
+        // === 6: Woven Jute / Burlap Hessian Wrapping (Anti-Aliased Derivative Clamping!) ===
+        float wU = u * 52.0;
+        float wV = v * 52.0;
+        // Prevent grazing-angle Moire stripes using screen-space derivatives!
+        float fw = max(fwidth(wU), fwidth(wV));
+        float weaveVis = 1.0 - smoothstep(0.22, 0.72, fw);
+
         float warp = sin(wU * 6.28318) * 0.5 + 0.5;
         float weft = sin(wV * 6.28318) * 0.5 + 0.5;
-        // Over-under plain weave alternation
         float checker = mod(floor(wU) + floor(wV), 2.0);
         float thread = mix(warp, weft, checker);
-        float gap = smoothstep(0.08, 0.35, max(warp, weft));
-        float fiberNoise = hash21(floor(vec2(wU * 0.5, wV * 0.5))) * 0.12 - 0.06;
+        float gap = smoothstep(0.08, 0.34, max(warp, weft));
+        float fiberNoise = (hash21(floor(vec2(wU * 0.5, wV * 0.5))) * 0.10 - 0.05) * weaveVis;
 
         vec3 juteLight = uColorTip + vec3(fiberNoise);
-        vec3 juteDark = uColorBase * 0.72;
-        vec3 burlap = mix(juteDark, juteLight, thread * 0.65 + 0.25) * mix(0.62, 1.0, gap);
-        // Darker shadow near the inner top opening and waist pinch
-        float foldShade = 0.82 + 0.18 * sin(u * 25.13);
-        col = burlap * foldShade * (0.32 + 0.76 * wrapDiff + backRim * 0.32) + vec3(0.95, 0.88, 0.76) * fresnel * 0.10;
+        vec3 juteDark = uColorBase * 0.76;
+        vec3 woven = mix(juteDark, juteLight, thread * 0.60 + 0.28) * mix(0.68, 1.0, gap);
+        vec3 smoothJute = mix(uColorBase, uColorTip, 0.56);
+        vec3 burlap = mix(smoothJute, woven, weaveVis);
+
+        // Darken inner lining of the burlap cone naturally so inside looks shadowed & cozy
+        if (isBack) burlap *= 0.68;
+        float foldShade = 0.88 + 0.12 * sin(u * 18.85);
+        col = burlap * foldShade * (0.34 + 0.74 * wrapDiff + backRim * 0.32) + vec3(0.95, 0.88, 0.76) * fresnel * 0.09;
 
       } else if (kind < 7.5) {
         // === 7: Brown & Cream Gingham Checkered Ribbon ===
         float gx = step(0.5, fract(u * 4.5));
         float gy = step(0.5, fract(v * 26.0));
-        float sumG = gx + gy; // 0 = cream, 1 = mid tan, 2 = dark cocoa
+        float sumG = gx + gy;
         vec3 gCol = (sumG < 0.5) ? uColorTip : ((sumG < 1.5) ? uColorMid : uColorBase);
-        // Subtle woven cotton texture
-        float weave = 0.95 + 0.05 * sin(u * 90.0) * sin(v * 220.0);
-        col = gCol * weave * (0.36 + 0.72 * wrapDiff + backRim * 0.3) + vec3(1.0, 0.94, 0.86) * spec * 0.14;
+        col = gCol * (0.36 + 0.72 * wrapDiff + backRim * 0.3) + vec3(1.0, 0.94, 0.86) * spec * 0.14;
 
       } else if (kind < 8.5) {
         // === 8: Champagne Satin Ribbon ===
         float satinSpec = pow(max(0.0, dot(N, H1)), 42.0) * 0.34;
         col = mix(uColorBase, uColorTip, 0.5 + 0.5 * ndotv) * (0.36 + 0.72 * wrapDiff + backRim * 0.3) + vec3(1.0, 0.95, 0.86) * (satinSpec + fresnel * 0.18);
 
-      } else {
+      } else if (kind < 9.5) {
         // === 9: Tucked Cream Greeting Card ===
         vec3 paper = mix(uColorBase, uColorTip, 0.65 + 0.35 * v);
-        // Subtle delicate printed header lines near top of card
         float line1 = exp(-pow((v - 0.76) * 65.0, 2.0)) * smoothstep(0.58, 0.42, abs(u));
         float line2 = exp(-pow((v - 0.67) * 85.0, 2.0)) * smoothstep(0.42, 0.28, abs(u));
         paper = mix(paper, vec3(0.42, 0.35, 0.30), (line1 * 0.55 + line2 * 0.38));
         col = paper * (0.45 + 0.62 * wrapDiff);
+
+      } else if (kind < 10.5) {
+        // === 10: Intrinsic Botanical Green Calyx / Sepals / Hypanthium Receptacle ===
+        vec3 cDark = vec3(0.09, 0.22, 0.08);
+        vec3 cMid  = vec3(0.20, 0.42, 0.14);
+        vec3 cTip  = vec3(0.35, 0.56, 0.20);
+        float midVein = exp(-u * u * 22.0);
+        vec3 gCol = mix(cDark, cMid, smoothstep(0.0, 0.65, v));
+        gCol = mix(gCol, cTip, smoothstep(0.55, 1.0, v) * 0.6 + midVein * 0.25);
+        col = gCol * (0.34 + 0.74 * wrapDiff + backRim * 0.35) + vec3(0.75, 0.90, 0.62) * spec * 0.10;
+
+      } else if (kind < 11.5) {
+        // === 11: Solid 3D Cylindrical Botanical Stem & Cut Pith Cap ===
+        vec3 sDark = vec3(0.08, 0.20, 0.07);
+        vec3 sMid  = vec3(0.18, 0.38, 0.13);
+        vec3 sHigh = vec3(0.32, 0.52, 0.20);
+        float fiber = 0.94 + 0.06 * sin(u * 37.7);
+        // Subtle lighter cut-stem pith at very bottom tip (v > 0.985)
+        vec3 stemCol = mix(sDark, sMid, 0.35 + 0.65 * (1.0 - v * 0.45)) * fiber;
+        if (v > 0.985) stemCol = vec3(0.56, 0.68, 0.44);
+        // Shade stems deeper inside the bouquet throat for rich 3D ambient occlusion!
+        float throatAO = mix(0.62, 1.0, smoothstep(-0.36, 0.08, vWorld.y));
+        col = stemCol * throatAO * (0.34 + 0.72 * wrapDiff + backRim * 0.30) + sHigh * spec * 0.12;
+
+      } else {
+        // === 12: Chartreuse / Lime-Gold Filler Buds (Solidago / Hypericum Sprig Tips) ===
+        vec3 bBase = vec3(0.28, 0.52, 0.14);
+        vec3 bTip  = vec3(0.92, 0.86, 0.24);
+        vec3 bCol = mix(bBase, bTip, smoothstep(0.15, 0.88, v));
+        col = bCol * (0.38 + 0.72 * wrapDiff + backRim * 0.35) + vec3(1.0, 0.96, 0.70) * spec * 0.16;
       }
 
-      // Subtle Opal-Prism Hologram Mode enhancement (keeps natural bouquet colors rich & legible!)
+      // Subtle Opal-Prism Hologram Mode enhancement
       if (uHoloMix > 0.01) {
         vec3 irid = prismPalette(ndotv * 0.85 + vWorld.y * 0.45 - uTime * 0.10 + uSeed * 0.2);
         float microScan = 0.972 + 0.028 * sin(vWorld.y * 760.0 - uTime * 4.2);
         float wave = exp(-pow((vWorld.y - uScanWave) * 7.5, 2.0));
-        float holoRim = fresnel * (kind < 5.5 ? 0.32 : 0.18);
+        float holoRim = fresnel * (kind < 5.5 ? 0.30 : 0.16);
         col = col * mix(1.0, microScan, uHoloMix) +
               irid * holoRim * uHoloMix +
-              mix(vec3(0.55, 0.88, 1.0), vec3(1.0, 0.76, 0.86), 0.5) * wave * 0.22 * uHoloMix;
+              mix(vec3(0.55, 0.88, 1.0), vec3(1.0, 0.76, 0.86), 0.5) * wave * 0.20 * uHoloMix;
       }
 
       // Press-and-hold "Detak Hangat" warm rose-gold resonance
@@ -362,7 +401,7 @@
   `;
 
   // ---------------------------------------------------------------------------
-  // 2) Geometry Builder Helper
+  // 2) Geometry Builder Helpers
   // ---------------------------------------------------------------------------
   function createMeshBuilder() {
     const verts = [];
@@ -408,7 +447,7 @@
     return { pushVert, pushQuad, upload };
   }
 
-  // Add a single sculpted 3D petal rotated around local +Z axis by `angle`
+  // Add a single sculpted 3D petal or sepal rotated around local +Z axis by `angle`
   function addPetal(mb, opts) {
     const {
       angle,
@@ -416,16 +455,16 @@
       width,
       baseR = 0.02,
       baseZ = 0.0,
-      tiltOpen = 0.25,     // upward z lift when open
-      recurvature = 0.14,  // how much the tip bends backward when open
-      cupDepth = 0.04,     // transverse cupping
-      budRadius = 0.06,    // radius of closed bud dome
-      budHeight = 0.16,    // forward z height of closed bud tip
+      tiltOpen = 0.25,
+      recurvature = 0.14,
+      cupDepth = 0.04,
+      budRadius = 0.06,
+      budHeight = 0.16,
       segU = 4,
       segV = 7,
       kind = 0,
       stagger = 0,
-      tipPointy = 0.55,    // 0 = rounded, 1 = sharp pointed
+      tipPointy = 0.55,
       ruffle = 0.0,
     } = opts;
 
@@ -435,32 +474,27 @@
 
     for (let j = 0; j <= segV; j++) {
       const v = j / segV;
-      // Width profile along petal length: swells then tapers to tip
       const swell = Math.pow(Math.sin(Math.pow(v, 0.72) * Math.PI), 0.78 + tipPointy * 0.45);
       const wHalf = width * 0.5 * Math.max(0.06, swell);
 
-      // Open petal spine (in radial r, forward z)
       const rOpen = baseR + length * v;
       const zOpen = baseZ + Math.sin(v * Math.PI * 0.72) * tiltOpen - Math.pow(v, 2.2) * recurvature;
 
-      // Closed bud spine: curls tightly forward into a plump dome!
       const budBelly = Math.sin(Math.pow(v, 0.75) * Math.PI);
       const rBud = baseR * 0.65 + budRadius * budBelly * (1.0 - 0.32 * v * v);
       const zBud = baseZ + Math.pow(v, 0.85) * budHeight;
 
       const row = [];
       for (let i = 0; i <= segU; i++) {
-        const u = (i / segU) * 2 - 1; // [-1 .. +1]
+        const u = (i / segU) * 2 - 1;
         const lat = u * wHalf;
         const cup = (1.0 - u * u) * cupDepth * Math.sin(v * Math.PI);
         const ruf = ruffle * Math.sin(v * 9.0 + u * 3.0) * Math.abs(u) * v;
 
-        // Open 3D coords (petal extends along (ca, sa), lateral along (-sa, ca))
         const px = ca * rOpen - sa * lat;
         const py = sa * rOpen + ca * lat;
         const pz = zOpen - cup + ruf;
 
-        // Approximate smooth normal facing +Z / outward
         const dzdr = (tiltOpen * 0.72 * Math.PI * Math.cos(v * Math.PI * 0.72) - 2.2 * recurvature * Math.pow(Math.max(v, 0.01), 1.2)) / Math.max(length, 0.01);
         const nr = -dzdr;
         const nLat = u * (cupDepth * 2.4 / Math.max(width, 0.02));
@@ -470,7 +504,6 @@
         const nl = Math.hypot(nx, ny, nz) || 1;
         nx /= nl; ny /= nl; nz /= nl;
 
-        // Closed bud 3D coords (wraps tightly around bud azimuth with overlapping petals!)
         const budLat = u * wHalf * 0.92 * (1.0 - 0.42 * v);
         const bx = ca * rBud * 0.82 - sa * budLat;
         const by = sa * rBud * 0.82 + ca * budLat;
@@ -485,6 +518,68 @@
       for (let i = 0; i < segU; i++) {
         mb.pushQuad(baseIdx[j][i], baseIdx[j][i + 1], baseIdx[j + 1][i], baseIdx[j + 1][i + 1]);
       }
+    }
+  }
+
+  // Add a 3D Green Hypanthium Receptacle Cup + Pointed Green Sepals on the back (-Z) of EVERY flower!
+  function addGreenReceptacleAndCalyx(mb, opts) {
+    const {
+      cupRadius = 0.045,
+      cupDepth = 0.065,
+      stemRadius = 0.012,
+      zTop = -0.004,
+      numSepals = 6,
+      sepalLen = 0.075,
+      sepalWidth = 0.032,
+      sepalSpread = -0.018, // negative = reflexes slightly back when open
+      budRadius = 0.055,
+      budHeight = 0.11,
+    } = opts;
+
+    // 1) Solid 3D Green Receptacle / Involucre Cup tapering smoothly down to stem attachment at z = zTop - cupDepth
+    const segV = 5, segA = 14;
+    const rows = [];
+    for (let j = 0; j <= segV; j++) {
+      const v = j / segV; // 0 = bottom stem neck (-Z), 1 = top rim under petals
+      const rad = stemRadius + (cupRadius - stemRadius) * Math.pow(Math.sin(v * Math.PI * 0.52), 0.72);
+      const z = (zTop - cupDepth) + v * cupDepth;
+      const row = [];
+      for (let i = 0; i <= segA; i++) {
+        const a = (i / segA) * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const px = ca * rad, py = sa * rad;
+        const nx = ca * 0.85, ny = sa * 0.85, nz = -0.52 * (1.0 - v);
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        row.push(mb.pushVert(px, py, z, nx / nl, ny / nl, nz / nl, (i / segA) * 2 - 1, v * 0.6, px * 0.9, py * 0.9, z, 10, a, 0.0));
+      }
+      rows.push(row);
+    }
+    for (let j = 0; j < segV; j++) {
+      for (let i = 0; i < segA; i++) {
+        mb.pushQuad(rows[j][i], rows[j][i + 1], rows[j + 1][i], rows[j + 1][i + 1]);
+      }
+    }
+
+    // 2) Pointed 3D Green Calyx Sepals hugging the closed bud & cradling the open flower back!
+    for (let s = 0; s < numSepals; s++) {
+      const a = ((s + 0.25) / numSepals) * Math.PI * 2;
+      addPetal(mb, {
+        angle: a,
+        length: sepalLen,
+        width: sepalWidth,
+        baseR: cupRadius * 0.78,
+        baseZ: zTop - 0.006,
+        tiltOpen: sepalSpread,
+        recurvature: 0.025,
+        cupDepth: 0.008,
+        budRadius,
+        budHeight,
+        segU: 2,
+        segV: 4,
+        kind: 10,
+        stagger: 0.0,
+        tipPointy: 0.92,
+      });
     }
   }
 
@@ -540,41 +635,141 @@
     }
   }
 
+  // Add a curved 3D cylindrical tube along a list of 3D world/local points [x, y, z, radius]
+  function addCurvedTube(mb, ctrlPts, radSegs = 8, kind = 11, capBottom = true) {
+    // Catmull-Rom spline sampling
+    const samples = [];
+    const stepsPerSeg = 5;
+    for (let i = 0; i < ctrlPts.length - 1; i++) {
+      const p0 = ctrlPts[Math.max(0, i - 1)];
+      const p1 = ctrlPts[i];
+      const p2 = ctrlPts[i + 1];
+      const p3 = ctrlPts[Math.min(ctrlPts.length - 1, i + 2)];
+      for (let s = 0; s < stepsPerSeg; s++) {
+        const t = s / stepsPerSeg, t2 = t * t, t3 = t2 * t;
+        const pt = [0, 0, 0, 0];
+        for (let k = 0; k < 4; k++) {
+          pt[k] = 0.5 * (
+            2 * p1[k] +
+            (-p0[k] + p2[k]) * t +
+            (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2 +
+            (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3
+          );
+        }
+        samples.push(pt);
+      }
+    }
+    samples.push(ctrlPts[ctrlPts.length - 1]);
+
+    const rows = [];
+    for (let i = 0; i < samples.length; i++) {
+      const v = i / Math.max(1, samples.length - 1);
+      const cur = samples[i];
+      const prev = samples[Math.max(0, i - 1)];
+      const next = samples[Math.min(samples.length - 1, i + 1)];
+      let tx = next[0] - prev[0], ty = next[1] - prev[1], tz = next[2] - prev[2];
+      const tl = Math.hypot(tx, ty, tz) || 1;
+      tx /= tl; ty /= tl; tz /= tl;
+
+      // Orthonormal frame around stem tangent
+      let refX = 0, refY = 0, refZ = 1;
+      if (Math.abs(tz) > 0.9) { refX = 1; refZ = 0; }
+      let ux = ty * refZ - tz * refY;
+      let uy = tz * refX - tx * refZ;
+      let uz = tx * refY - ty * refX;
+      const ul = Math.hypot(ux, uy, uz) || 1;
+      ux /= ul; uy /= ul; uz /= ul;
+      const vx = ty * uz - tz * uy;
+      const vy = tz * ux - tx * uz;
+      const vz = tx * uy - ty * ux;
+
+      const rad = cur[3];
+      const row = [];
+      for (let j = 0; j <= radSegs; j++) {
+        const a = (j / radSegs) * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const nx = ux * ca + vx * sa;
+        const ny = uy * ca + vy * sa;
+        const nz = uz * ca + vz * sa;
+        const px = cur[0] + nx * rad;
+        const py = cur[1] + ny * rad;
+        const pz = cur[2] + nz * rad;
+        row.push(mb.pushVert(px, py, pz, nx, ny, nz, j / radSegs, v * 0.98, px, py, pz, kind, 0, 0));
+      }
+      rows.push(row);
+    }
+
+    for (let i = 0; i < rows.length - 1; i++) {
+      for (let j = 0; j < radSegs; j++) {
+        mb.pushQuad(rows[i][j], rows[i][j + 1], rows[i + 1][j], rows[i + 1][j + 1]);
+      }
+    }
+
+    // Close bottom cut-stem end with a neat botanical pith disc!
+    if (capBottom && samples.length > 0) {
+      const end = samples[samples.length - 1];
+      const lastRow = rows[rows.length - 1];
+      const cIdx = mb.pushVert(end[0], end[1], end[2], 0, -1, 0, 0.5, 0.995, end[0], end[1], end[2], kind, 0, 0);
+      for (let j = 0; j < radSegs; j++) {
+        mb.pushQuad(lastRow[j], lastRow[j + 1], cIdx, cIdx);
+      }
+    }
+  }
+
   // ---------------------------------------------------------------------------
-  // 3) Build Each Distinct 3D Flower Species Mesh
+  // 3) Build Each Distinct 3D Flower Species Mesh (with Green Calyx & Receptacle!)
   // ---------------------------------------------------------------------------
   function buildSunflowerMesh(gl, prog) {
     const mb = createMeshBuilder();
-    addSeedDisk(mb, 0.115, 0.042, 7, 26);
-    // Inner golden petal ring (20 petals)
+    addSeedDisk(mb, 0.115, 0.048, 7, 26);
+    // Thick green involucre bract cup on the back of the sunflower (14 outer + 12 inner green phyllaries!)
+    addGreenReceptacleAndCalyx(mb, {
+      cupRadius: 0.106, cupDepth: 0.078, stemRadius: 0.018, zTop: -0.008,
+      numSepals: 14, sepalLen: 0.105, sepalWidth: 0.038, sepalSpread: 0.018,
+      budRadius: 0.115, budHeight: 0.18,
+    });
+    // 3 staggered tiers of golden ray petals for genuine 3D side-view volume!
+    for (let i = 0; i < 18; i++) {
+      const a = ((i + 0.25) / 18) * Math.PI * 2;
+      addPetal(mb, {
+        angle: a, length: 0.132, width: 0.052, baseR: 0.092, baseZ: 0.014,
+        tiltOpen: 0.068, recurvature: 0.020, cupDepth: 0.014,
+        budRadius: 0.098, budHeight: 0.165, segU: 3, segV: 5, kind: 0, stagger: 0.45, tipPointy: 0.85,
+      });
+    }
     for (let i = 0; i < 20; i++) {
       const a = (i / 20) * Math.PI * 2;
       addPetal(mb, {
-        angle: a, length: 0.145, width: 0.058, baseR: 0.095, baseZ: 0.008,
-        tiltOpen: 0.035, recurvature: 0.025, cupDepth: 0.012,
-        budRadius: 0.105, budHeight: 0.17, segU: 3, segV: 5, kind: 0, stagger: 0.35, tipPointy: 0.85,
+        angle: a, length: 0.152, width: 0.058, baseR: 0.095, baseZ: 0.004,
+        tiltOpen: 0.045, recurvature: 0.032, cupDepth: 0.012,
+        budRadius: 0.108, budHeight: 0.175, segU: 3, segV: 5, kind: 0, stagger: 0.22, tipPointy: 0.88,
       });
     }
-    // Outer golden petal ring (22 petals staggered)
     for (let i = 0; i < 22; i++) {
       const a = ((i + 0.5) / 22) * Math.PI * 2;
       addPetal(mb, {
-        angle: a, length: 0.165, width: 0.064, baseR: 0.098, baseZ: -0.006,
-        tiltOpen: 0.020, recurvature: 0.042, cupDepth: 0.010,
-        budRadius: 0.118, budHeight: 0.185, segU: 3, segV: 5, kind: 0, stagger: 0.0, tipPointy: 0.9,
+        angle: a, length: 0.168, width: 0.064, baseR: 0.098, baseZ: -0.006,
+        tiltOpen: 0.024, recurvature: 0.048, cupDepth: 0.010,
+        budRadius: 0.118, budHeight: 0.185, segU: 3, segV: 5, kind: 0, stagger: 0.0, tipPointy: 0.90,
       });
     }
-    return mb.upload(gl, prog);
+    return { ...mb.upload(gl, prog), stemAttachZ: -0.082, stemRad: 0.017 };
   }
 
   function buildStargazerLilyMesh(gl, prog) {
     const mb = createMeshBuilder();
+    // Tapered green lily perianth base / pedicel neck
+    addGreenReceptacleAndCalyx(mb, {
+      cupRadius: 0.028, cupDepth: 0.082, stemRadius: 0.013, zTop: -0.006,
+      numSepals: 3, sepalLen: 0.055, sepalWidth: 0.022, sepalSpread: 0.035,
+      budRadius: 0.042, budHeight: 0.10,
+    });
     // 3 inner broad tepals
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * Math.PI * 2 + 0.52;
       addPetal(mb, {
         angle: a, length: 0.30, width: 0.145, baseR: 0.012, baseZ: 0.005,
-        tiltOpen: 0.14, recurvature: 0.14, cupDepth: 0.028,
+        tiltOpen: 0.155, recurvature: 0.14, cupDepth: 0.028,
         budRadius: 0.068, budHeight: 0.27, segU: 5, segV: 8, kind: 1, stagger: 0.28, tipPointy: 0.78, ruffle: 0.012,
       });
     }
@@ -583,46 +778,56 @@
       const a = (i / 3) * Math.PI * 2 + 0.52 + Math.PI / 3;
       addPetal(mb, {
         angle: a, length: 0.315, width: 0.132, baseR: 0.010, baseZ: -0.010,
-        tiltOpen: 0.11, recurvature: 0.16, cupDepth: 0.024,
+        tiltOpen: 0.125, recurvature: 0.16, cupDepth: 0.024,
         budRadius: 0.078, budHeight: 0.285, segU: 5, segV: 8, kind: 1, stagger: 0.0, tipPointy: 0.85, ruffle: 0.010,
       });
     }
     addLilyStamens(mb, 6, 0.21);
-    return mb.upload(gl, prog);
+    return { ...mb.upload(gl, prog), stemAttachZ: -0.085, stemRad: 0.013 };
   }
 
   function buildGerberaMesh(gl, prog) {
     const mb = createMeshBuilder();
-    addSeedDisk(mb, 0.056, 0.026, 5, 20);
-    // 3 dense concentric tiers of slender ray petals (18 + 22 + 24 = 64 petals!)
+    addSeedDisk(mb, 0.056, 0.030, 5, 20);
+    // Plump green involucre cup + 12 overlapping green bracts on the back
+    addGreenReceptacleAndCalyx(mb, {
+      cupRadius: 0.058, cupDepth: 0.065, stemRadius: 0.013, zTop: -0.006,
+      numSepals: 12, sepalLen: 0.072, sepalWidth: 0.024, sepalSpread: 0.015,
+      budRadius: 0.065, budHeight: 0.13,
+    });
     const tiers = [
-      { n: 18, len: 0.115, w: 0.028, r0: 0.044, z0: 0.012, tilt: 0.042, rec: 0.015, stag: 0.55 },
-      { n: 22, len: 0.150, w: 0.032, r0: 0.048, z0: 0.002, tilt: 0.028, rec: 0.026, stag: 0.28 },
-      { n: 24, len: 0.168, w: 0.034, r0: 0.050, z0: -0.008, tilt: 0.014, rec: 0.040, stag: 0.0 },
+      { n: 18, len: 0.118, w: 0.028, r0: 0.044, z0: 0.014, tilt: 0.062, rec: 0.016, stag: 0.55 },
+      { n: 22, len: 0.152, w: 0.032, r0: 0.048, z0: 0.003, tilt: 0.042, rec: 0.028, stag: 0.28 },
+      { n: 24, len: 0.170, w: 0.034, r0: 0.050, z0: -0.007, tilt: 0.022, rec: 0.042, stag: 0.0 },
     ];
     tiers.forEach((tr, ti) => {
       for (let i = 0; i < tr.n; i++) {
         const a = ((i + ti * 0.37) / tr.n) * Math.PI * 2;
         addPetal(mb, {
           angle: a, length: tr.len, width: tr.w, baseR: tr.r0, baseZ: tr.z0,
-          tiltOpen: tr.tilt, recurvature: tr.rec, cupDepth: 0.007,
+          tiltOpen: tr.tilt, recurvature: tr.rec, cupDepth: 0.008,
           budRadius: 0.068 + ti * 0.012, budHeight: 0.16 + ti * 0.01,
           segU: 2, segV: 5, kind: 0, stagger: tr.stag, tipPointy: 0.45,
         });
       }
     });
-    return mb.upload(gl, prog);
+    return { ...mb.upload(gl, prog), stemAttachZ: -0.068, stemRad: 0.013 };
   }
 
   function buildRoseMesh(gl, prog) {
     const mb = createMeshBuilder();
-    // 5 nested spiral whorls of lush cupped velvet rose petals (26 petals total!)
+    // Swollen green rosehip hypanthium + 5 long pointed reflexed green rose sepals!
+    addGreenReceptacleAndCalyx(mb, {
+      cupRadius: 0.044, cupDepth: 0.072, stemRadius: 0.012, zTop: -0.016,
+      numSepals: 5, sepalLen: 0.105, sepalWidth: 0.036, sepalSpread: -0.015,
+      budRadius: 0.072, budHeight: 0.145,
+    });
     const whorls = [
       { n: 4, len: 0.072, w: 0.068, r0: 0.010, z0: 0.028, tilt: 0.095, rec: 0.012, cup: 0.022, budR: 0.036, budH: 0.115, stag: 0.72 },
       { n: 4, len: 0.095, w: 0.088, r0: 0.016, z0: 0.018, tilt: 0.100, rec: 0.028, cup: 0.026, budR: 0.048, budH: 0.128, stag: 0.54 },
       { n: 5, len: 0.118, w: 0.106, r0: 0.022, z0: 0.006, tilt: 0.092, rec: 0.048, cup: 0.028, budR: 0.062, budH: 0.140, stag: 0.36 },
       { n: 6, len: 0.140, w: 0.120, r0: 0.026, z0: -0.008, tilt: 0.076, rec: 0.068, cup: 0.028, budR: 0.076, budH: 0.148, stag: 0.18 },
-      { n: 7, len: 0.156, w: 0.128, r0: 0.030, z0: -0.022, tilt: 0.056, rec: 0.085, cup: 0.026, budR: 0.088, budH: 0.152, stag: 0.0 },
+      { n: 7, len: 0.156, w: 0.128, r0: 0.030, z0: -0.020, tilt: 0.056, rec: 0.085, cup: 0.026, budR: 0.088, budH: 0.152, stag: 0.0 },
     ];
     whorls.forEach((w, wi) => {
       for (let i = 0; i < w.n; i++) {
@@ -635,117 +840,198 @@
         });
       }
     });
-    return mb.upload(gl, prog);
+    return { ...mb.upload(gl, prog), stemAttachZ: -0.084, stemRad: 0.012 };
   }
 
   function buildAccentBloomMesh(gl, prog, petalCount, len, width, pointy) {
     const mb = createMeshBuilder();
-    addSeedDisk(mb, len * 0.24, len * 0.12, 3, 12);
+    addSeedDisk(mb, len * 0.24, len * 0.14, 3, 12);
+    addGreenReceptacleAndCalyx(mb, {
+      cupRadius: len * 0.28, cupDepth: len * 0.55, stemRadius: 0.008, zTop: -0.004,
+      numSepals: 6, sepalLen: len * 0.62, sepalWidth: width * 0.68, sepalSpread: 0.01,
+      budRadius: len * 0.42, budHeight: len * 0.95,
+    });
     for (let i = 0; i < petalCount; i++) {
       const a = (i / petalCount) * Math.PI * 2;
       addPetal(mb, {
         angle: a, length: len, width, baseR: len * 0.16, baseZ: 0.0,
-        tiltOpen: len * 0.28, recurvature: len * 0.14, cupDepth: len * 0.08,
+        tiltOpen: len * 0.32, recurvature: len * 0.14, cupDepth: len * 0.08,
         budRadius: len * 0.42, budHeight: len * 1.05,
         segU: 2, segV: 4, kind: 0, stagger: 0.12 * (i % 2), tipPointy: pointy,
       });
     }
-    return mb.upload(gl, prog);
+    return { ...mb.upload(gl, prog), stemAttachZ: -len * 0.56, stemRad: 0.008 };
   }
 
-  function buildLeafMesh(gl, prog) {
+  // Compound 3-Leaflet Botanical Foliage Branch (petiole twig + terminal serrated leaf + 2 angled lateral leaves!)
+  function buildCompoundLeafMesh(gl, prog) {
     const mb = createMeshBuilder();
+    // Central green petiole twig along +Y / +Z
+    addCurvedTube(mb, [
+      [0.0, -0.06, -0.04, 0.0065],
+      [0.0,  0.00, -0.01, 0.0055],
+      [0.0,  0.05,  0.01, 0.0042],
+    ], 6, 11, false);
+
+    // Terminal center leaflet (extends along +Y)
     addPetal(mb, {
-      angle: Math.PI * 0.5, length: 0.24, width: 0.11, baseR: 0.0, baseZ: 0.0,
-      tiltOpen: 0.04, recurvature: 0.05, cupDepth: 0.015,
-      budRadius: 0.05, budHeight: 0.15, segU: 3, segV: 6, kind: 5, stagger: 0.0, tipPointy: 0.72,
+      angle: Math.PI * 0.5, length: 0.20, width: 0.115, baseR: 0.03, baseZ: 0.005,
+      tiltOpen: 0.045, recurvature: 0.055, cupDepth: 0.018,
+      budRadius: 0.05, budHeight: 0.15, segU: 4, segV: 7, kind: 5, stagger: 0.0, tipPointy: 0.65,
     });
+    // Left & Right lateral leaflets (angled ±54° off the petiole!)
+    [-1, 1].forEach((side) => {
+      addPetal(mb, {
+        angle: Math.PI * 0.5 + side * 0.92, length: 0.145, width: 0.086, baseR: 0.018, baseZ: -0.004,
+        tiltOpen: 0.038, recurvature: 0.042, cupDepth: 0.014,
+        budRadius: 0.04, budHeight: 0.12, segU: 3, segV: 6, kind: 5, stagger: 0.0, tipPointy: 0.65,
+      });
+    });
+    return { ...mb.upload(gl, prog), stemAttachPos: [0.0, -0.06, -0.04] };
+  }
+
+  // Branched Chartreuse / Lime-Gold Filler Sprig (forked green stemlets + mini leaves + plump yellow-green buds!)
+  function buildFillerSprigMesh(gl, prog) {
+    const mb = createMeshBuilder();
+    // Main sprig stalk
+    addCurvedTube(mb, [
+      [0.0, -0.05, -0.02, 0.0055],
+      [0.0,  0.03,  0.00, 0.0045],
+      [0.0,  0.11,  0.02, 0.0032],
+    ], 5, 11, false);
+    // Two side sub-twigs
+    [-1, 1].forEach((s) => {
+      addCurvedTube(mb, [
+        [0.0, 0.02, 0.00, 0.0038],
+        [s * 0.035, 0.07, 0.015, 0.0030],
+        [s * 0.058, 0.115, 0.025, 0.0024],
+      ], 5, 11, false);
+      // Small bright-green bract leaflets
+      addPetal(mb, {
+        angle: Math.PI * 0.5 + s * 0.78, length: 0.078, width: 0.038, baseR: 0.01, baseZ: 0.0,
+        tiltOpen: 0.025, recurvature: 0.02, cupDepth: 0.006,
+        budRadius: 0.02, budHeight: 0.05, segU: 2, segV: 4, kind: 5, stagger: 0.0, tipPointy: 0.75,
+      });
+    });
+
+    // Delicate little 3D chartreuse-gold flower buds clustered along the sprig tips
+    const budOffsets = [
+      [0.00, 0.125, 0.024, 0.0102],
+      [-0.015, 0.105, 0.027, 0.0090],
+      [0.016, 0.102, 0.025, 0.0090],
+      [-0.056, 0.120, 0.025, 0.0096],
+      [-0.042, 0.096, 0.029, 0.0085],
+      [0.056, 0.120, 0.025, 0.0096],
+      [0.042, 0.098, 0.029, 0.0085],
+      [0.00, 0.082, 0.030, 0.0085],
+    ];
+    budOffsets.forEach(([bx, by, bz, br]) => {
+      const segU = 6, segV = 4;
+      const rows = [];
+      for (let j = 0; j <= segV; j++) {
+        const v = j / segV;
+        const phi = v * Math.PI;
+        const r = Math.sin(phi) * br;
+        const y = by + (v - 0.35) * br * 2.3;
+        const row = [];
+        for (let i = 0; i <= segU; i++) {
+          const a = (i / segU) * Math.PI * 2;
+          const ca = Math.cos(a), sa = Math.sin(a);
+          const nx = ca * Math.sin(phi), ny = -Math.cos(phi), nz = sa * Math.sin(phi);
+          const px = bx + ca * r, pz = bz + sa * r;
+          row.push(mb.pushVert(px, y, pz, nx, ny, nz, i / segU, v, px, y, pz, 12, 0, 0));
+        }
+        rows.push(row);
+      }
+      for (let j = 0; j < segV; j++) {
+        for (let i = 0; i < segU; i++) {
+          mb.pushQuad(rows[j][i], rows[j][i + 1], rows[j + 1][i], rows[j + 1][i + 1]);
+        }
+      }
+    });
+
     return mb.upload(gl, prog);
   }
 
   // ---------------------------------------------------------------------------
-  // 4) Build Sculpted 3D Burlap Cone Wrap, Back Peak, Gingham/Satin Bow & Card
+  // 4) Build Seamless Asymmetric Florist-Folded Burlap Cone Wrap (Zero Intersecting Planes!)
   // ---------------------------------------------------------------------------
   function buildBurlapWrapMesh(gl, prog) {
     const mb = createMeshBuilder();
 
-    // A) Main wrapped burlap cone + pinched waist + lower flared skirt (360° solid 3D!)
-    const segA = 44;
-    const segV = 22;
-    const rows = [];
-    for (let j = 0; j <= segV; j++) {
-      const v = j / segV; // 0 = bottom skirt (-0.82), 0.44 = waist (-0.36), 1.0 = top open rim
-      const yBase = -0.82 + v * 0.84; // reaches +0.02 at front rim so all flowers rest cleanly ABOVE it!
-      // Profile radius: lower skirt flares out, narrows at waist (v≈0.44), flares wide into floral cone!
-      let rad;
-      if (v < 0.44) {
-        const t = v / 0.44;
-        rad = 0.21 * (1.0 - t * 0.45) + 0.02 * Math.sin(t * Math.PI);
-      } else {
-        const t = (v - 0.44) / 0.56;
-        rad = 0.118 + Math.pow(t, 1.05) * 0.31;
+    // Helper to add a continuous wrapped burlap cone layer
+    // angStart..angEnd allows building both the 360° main wrap AND a realistic overlapping inner fold sheet!
+    function addWrapLayer(angStart, angSpan, stepsA, stepsV, radOffset, peakShiftAngle, uvOffset) {
+      const rows = [];
+      for (let j = 0; j <= stepsV; j++) {
+        const v = j / stepsV; // 0 = bottom skirt (-0.82), 0.42 = gathered waist (-0.35), 1.0 = asymmetric top rim
+        const row = [];
+        for (let i = 0; i <= stepsA; i++) {
+          const fracA = i / stepsA;
+          const ang = angStart + fracA * angSpan;
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+
+          // Asymmetric florist rim profile around `ang`:
+          // Front (+Z, ang = +PI/2, sa = +1): low cradle (yRim ≈ -0.01)
+          // Back (-Z, ang = -PI/2, sa = -1): tall graceful hooded florist peak (yRim ≈ +0.60)
+          const backAlign = clamp(0.5 - 0.5 * Math.sin(ang + peakShiftAngle), 0.0, 1.0);
+          // Smooth pointed florist diamond peak at the back without any sharp intersecting edges!
+          const peakBell = Math.pow(backAlign, 1.85) + 0.28 * Math.pow(backAlign, 5.0);
+          const yTopAtAng = -0.02 + peakBell * 0.49;
+
+          let py, rad;
+          if (v <= 0.42) {
+            // Lower skirt below the ribbon waist (-0.82 up to -0.35)
+            const t = v / 0.42;
+            const skirtCut = (1.0 - t) * 0.055 * Math.sin(ang * 2.0 + 0.5 + peakShiftAngle);
+            py = -0.82 + t * 0.47 + skirtCut;
+            // Tightly gathered at waist (rad = 0.086) around the thick 46-stem bundle -> ZERO hollow hole!
+            rad = (0.195 * (1.0 - t) + 0.086 * t) + 0.015 * Math.sin(t * Math.PI);
+          } else {
+            // Upper cone above the ribbon waist (-0.35 up to yTopAtAng)
+            const t = (v - 0.42) / 0.58;
+            py = -0.35 + t * (yTopAtAng + 0.35);
+            // Flares smoothly outward; back hood curves gently inward near top peak to frame the sunflower!
+            const hoodCurve = Math.pow(t, 1.08) * (0.29 + 0.07 * backAlign) - Math.pow(t, 3.2) * 0.045 * Math.pow(backAlign, 2.0);
+            rad = 0.086 + hoodCurve;
+          }
+
+          const pleat = Math.sin(ang * 5.0 + v * 2.5 + peakShiftAngle) * 0.011 * (0.25 + 0.75 * Math.abs(v - 0.42));
+          // Taper open wrap edges slightly inward on the inner overlap sheet so it tucks cleanly inside!
+          const edgeTuck = angSpan < Math.PI * 1.99 ? -0.012 * Math.pow(Math.abs(fracA * 2 - 1), 2.0) : 0.0;
+          const rFinal = rad + radOffset + pleat + edgeTuck;
+
+          const px = ca * rFinal;
+          const pz = sa * rFinal;
+
+          const nx = ca;
+          const ny = v > 0.42 ? -0.34 : 0.20;
+          const nz = sa;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+
+          // Uniform arc-length-matched UVs so the burlap weave never stretches into Moire bands!
+          const uTex = (ang / (Math.PI * 2)) * 2.2 + uvOffset;
+          const vTex = (py + 0.85) * 1.45 + uvOffset * 0.5;
+          row.push(mb.pushVert(px, py, pz, nx / nl, ny / nl, nz / nl, uTex, vTex, px, py, pz, 6, 0, 0));
+        }
+        rows.push(row);
       }
 
-      const row = [];
-      for (let i = 0; i <= segA; i++) {
-        const u = i / segA;
-        const ang = u * Math.PI * 2;
-        const ca = Math.cos(ang), sa = Math.sin(ang);
-
-        // Organic cloth pleats & asymmetric florist rim (higher in back z < 0, cradling lower in front z > 0)
-        const backFactor = clamp(-sa, 0.0, 1.0); // sa = +1 is front (+Z), sa = -1 is back (-Z)
-        const yRimLift = v > 0.44 ? Math.pow((v - 0.44) / 0.56, 1.35) * (backFactor * 0.24 - clamp(sa, 0, 1) * 0.08) : 0.0;
-        const pleat = Math.sin(ang * 6.0 + v * 3.0) * 0.014 * (0.3 + 0.7 * Math.abs(v - 0.44));
-        // Slight V-cut overlap dip in front skirt
-        const skirtCut = v < 0.15 ? (1.0 - v / 0.15) * 0.05 * Math.sin(ang * 2.0 + 0.6) : 0.0;
-
-        const rFinal = rad + pleat;
-        const px = ca * rFinal;
-        const pz = sa * rFinal;
-        const py = yBase + yRimLift + skirtCut;
-
-        // Outward normal
-        const nx = ca, ny = v > 0.44 ? -0.32 : 0.18, nz = sa;
-        const nl = Math.hypot(nx, ny, nz) || 1;
-        row.push(mb.pushVert(px, py, pz, nx / nl, ny / nl, nz / nl, u * 1.6, v * 1.4, px, py, pz, 6, 0, 0));
-      }
-      rows.push(row);
-    }
-    for (let j = 0; j < segV; j++) {
-      for (let i = 0; i < segA; i++) {
-        mb.pushQuad(rows[j][i], rows[j][i + 1], rows[j + 1][i], rows[j + 1][i + 1]);
-      }
-    }
-
-    // B) Tall Sculpted Back-Peak Burlap Sheet (iconic diamond jute peak behind the sunflower!)
-    const peakU = 14, peakV = 12;
-    const pRows = [];
-    for (let j = 0; j <= peakV; j++) {
-      const v = j / peakV; // 0 = tucked inside cone, 1 = top triangular peak (+0.65)
-      const widthAtV = Math.sin(Math.pow(v, 0.75) * Math.PI * 0.92) * 0.50 + (1.0 - v) * 0.24;
-      const py = 0.02 + v * 0.64;
-      const row = [];
-      for (let i = 0; i <= peakU; i++) {
-        const u = (i / peakU) * 2 - 1;
-        const px = u * widthAtV + 0.03 * v;
-        // Curves gently forward around the back of the bouquet
-        const pz = -0.26 + u * u * 0.18 - v * 0.06;
-        const nx = -u * 0.35, ny = 0.15, nz = 0.92;
-        const nl = Math.hypot(nx, ny, nz) || 1;
-        row.push(mb.pushVert(px, py, pz, nx / nl, ny / nl, nz / nl, u * 0.6 + 0.5, v * 0.9, px, py, pz, 6, 0, 0));
-      }
-      pRows.push(row);
-    }
-    for (let j = 0; j < peakV; j++) {
-      for (let i = 0; i < peakU; i++) {
-        mb.pushQuad(pRows[j][i], pRows[j][i + 1], pRows[j + 1][i], pRows[j + 1][i + 1]);
+      for (let j = 0; j < stepsV; j++) {
+        for (let i = 0; i < stepsA; i++) {
+          mb.pushQuad(rows[j][i], rows[j][i + 1], rows[j + 1][i], rows[j + 1][i + 1]);
+        }
       }
     }
+
+    // Layer 1: Full 360° outer folded burlap cone with tall graceful back peak
+    addWrapLayer(0, Math.PI * 2, 56, 26, 0.0, 0.05, 0.0);
+    // Layer 2: Overlapping inner florist burlap sheet folded slightly off-axis (-24°) for authentic double-layered burlap richness!
+    addWrapLayer(-Math.PI * 1.18, Math.PI * 1.36, 38, 22, -0.013, -0.36, 0.37);
 
     return mb.upload(gl, prog);
   }
 
-  // Helper to build a 3D ribbon strip along a parametric 3D curve
   function addRibbonStrip(mb, points, width, kind) {
     const rows = [];
     for (let i = 0; i < points.length; i++) {
@@ -757,14 +1043,12 @@
       const tl = Math.hypot(tx, ty, tz) || 1;
       tx /= tl; ty /= tl; tz /= tl;
 
-      // Ribbon face normal generally faces outward/forward
       let nx = p[3] !== undefined ? p[3] : 0;
       let ny = p[4] !== undefined ? p[4] : 0.2;
       let nz = p[5] !== undefined ? p[5] : 1.0;
       const nl = Math.hypot(nx, ny, nz) || 1;
       nx /= nl; ny /= nl; nz /= nl;
 
-      // Binormal across ribbon width = cross(tangent, normal)
       let bx = ty * nz - tz * ny;
       let by = tz * nx - tx * nz;
       let bz = tx * ny - ty * nx;
@@ -789,15 +1073,15 @@
   function buildRibbonBowMesh(gl, prog, kind) {
     const mb = createMeshBuilder();
     const isGingham = kind === 7;
-    const zOff = isGingham ? 0.016 : 0.004;
+    const zOff = isGingham ? 0.015 : 0.004;
     const yKnot = -0.35;
-    const zKnot = 0.135 + zOff;
+    const zKnot = 0.096 + zOff;
 
-    // 1) Waist band around burlap pinch
+    // 1) Snug waist band around the gathered burlap waist (rad ≈ 0.094)
     const bandPts = [];
-    for (let i = 0; i <= 32; i++) {
-      const a = (i / 32) * Math.PI * 2;
-      const r = 0.128 + (isGingham ? 0.008 : 0.003);
+    for (let i = 0; i <= 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      const r = 0.094 + (isGingham ? 0.007 : 0.003);
       bandPts.push([Math.cos(a) * r, yKnot + (isGingham ? 0.006 : -0.008), Math.sin(a) * r, Math.cos(a), 0, Math.sin(a), 1.0]);
     }
     addRibbonStrip(mb, bandPts, isGingham ? 0.036 : 0.044, kind);
@@ -806,12 +1090,12 @@
     [-1, 1].forEach((side) => {
       const loopPts = [];
       const steps = 20;
-      const spreadX = isGingham ? 0.17 : 0.14;
+      const spreadX = isGingham ? 0.165 : 0.138;
       const spreadY = isGingham ? 0.075 : 0.095;
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         const phi = t * Math.PI * 2;
-        const lx = side * (0.015 + Math.sin(phi * 0.5) * spreadX);
+        const lx = side * (0.012 + Math.sin(phi * 0.5) * spreadX);
         const ly = yKnot + Math.sin(phi) * spreadY * 0.55 + (isGingham ? 0.015 : -0.012);
         const lz = zKnot + Math.sin(phi * 0.5) * 0.055 + Math.cos(phi) * 0.018;
         loopPts.push([lx, ly, lz, side * 0.3, Math.sin(phi) * 0.4, 0.9, 0.65 + 0.45 * Math.sin(phi * 0.5)]);
@@ -823,12 +1107,12 @@
     [-1, 1].forEach((side) => {
       const tailPts = [];
       const steps = 16;
-      const lenY = isGingham ? 0.46 : 0.40;
+      const lenY = isGingham ? 0.46 : 0.41;
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
-        const tx = side * (0.02 + Math.pow(t, 0.9) * (isGingham ? 0.16 : 0.22) + Math.sin(t * 4.0) * 0.018);
+        const tx = side * (0.018 + Math.pow(t, 0.9) * (isGingham ? 0.165 : 0.215) + Math.sin(t * 4.0) * 0.016);
         const ty = yKnot - t * lenY;
-        const tz = zKnot + 0.015 + Math.sin(t * Math.PI) * 0.065 + t * 0.02;
+        const tz = zKnot + 0.016 + Math.sin(t * Math.PI) * 0.075 + t * 0.035;
         tailPts.push([tx, ty, tz, side * 0.25, 0.1, 0.95, 0.85 + 0.25 * t]);
       }
       addRibbonStrip(mb, tailPts, isGingham ? 0.032 : 0.036, kind);
@@ -861,6 +1145,94 @@
     return mb.upload(gl, prog);
   }
 
+  // Build ALL 3D Curved Botanical Stems + Inner Throat Foliage Cushion in ONE fast static mesh!
+  function buildStemBundleMesh(gl, prog, allFlowers, foliageItems) {
+    const mb = createMeshBuilder();
+
+    // A) Every Hero & Companion Flower gets a continuous curved 3D cylindrical green stem
+    //    attaching flush into its green receptacle cup, gathering tightly through the ribbon waist (-0.35),
+    //    and extending down inside the lower burlap skirt (-0.77..-0.84) with cut stem pith ends!
+    allFlowers.forEach((item, idx) => {
+      const fwd = getForwardFromModel(item.model);
+      const attachOff = (item.mesh.stemAttachZ || -0.065) * item.scale;
+      const sRad = (item.mesh.stemRad || 0.011) * Math.max(0.78, item.scale * 0.92);
+
+      // Start slightly inside the receptacle cup so there is never a gap
+      const p0 = [
+        item.pos[0] + fwd[0] * (attachOff + 0.012),
+        item.pos[1] + fwd[1] * (attachOff + 0.012),
+        item.pos[2] + fwd[2] * (attachOff + 0.012),
+        sRad,
+      ];
+      // Exit smoothly along the flower's backward receptacle axis
+      const p1 = [
+        p0[0] - fwd[0] * 0.11 + item.pos[0] * 0.04,
+        p0[1] - fwd[1] * 0.11 - 0.06,
+        p0[2] - fwd[2] * 0.11 + item.pos[2] * 0.04,
+        sRad * 0.94,
+      ];
+      // Gather snugly through the tied ribbon waist (y = -0.35, radius <= 0.062)
+      const wAng = idx * 2.39996; // golden angle packing inside the tied waist!
+      const wRad = Math.min(0.060, 0.012 + Math.sqrt(idx / Math.max(1, allFlowers.length)) * 0.052);
+      const wx = Math.cos(wAng) * wRad;
+      const wz = Math.sin(wAng) * wRad;
+      const p2 = [wx, -0.35, wz, sRad * 0.90];
+
+      // Natural spiral flare of cut green stems peeking authentically at the bottom of the burlap skirt!
+      const bAng = wAng + 0.32;
+      const bRad = wRad * 1.65 + 0.012;
+      const endY = -0.80 - ((idx * 7) % 6) * 0.016;
+      const p3 = [Math.cos(bAng) * bRad, endY, Math.sin(bAng) * bRad, sRad * 0.88];
+
+      addCurvedTube(mb, [p0, p1, p2, p3], 7, 11, true);
+    });
+
+    // B) Connect every compound foliage branch down into the gathered stem waist too!
+    foliageItems.forEach((lf, idx) => {
+      const m = lf.model;
+      // Local petiole base is [0, -0.06, -0.04]
+      const bx = m[4] * -0.06 + m[8] * -0.04 + m[12];
+      const by = m[5] * -0.06 + m[9] * -0.04 + m[13];
+      const bz = m[6] * -0.06 + m[10] * -0.04 + m[14];
+
+      const wAng = (idx + 24) * 2.39996;
+      const wRad = 0.035 + (idx % 4) * 0.008;
+      const wx = Math.cos(wAng) * wRad;
+      const wz = Math.sin(wAng) * wRad;
+
+      addCurvedTube(mb, [
+        [bx, by, bz, 0.0065],
+        [bx * 0.55, (by - 0.35) * 0.5, bz * 0.55, 0.0062],
+        [wx, -0.35, wz, 0.0060],
+        [wx * 1.7, -0.75 - (idx % 4) * 0.015, wz * 1.7, 0.0058],
+      ], 6, 11, true);
+    });
+
+    // C) Deep Interior Botanical Stem/Moss Cushion Disc inside the lower throat (y = -0.20)
+    //    Guarantees 100% solid dark-green botanical interior even from directly overhead (+90° pitch)!
+    const segR = 4, segA = 18;
+    const cRows = [];
+    for (let j = 0; j <= segR; j++) {
+      const rf = j / segR;
+      const r = rf * 0.145;
+      const y = -0.20 + Math.cos(rf * Math.PI * 0.5) * 0.045;
+      const row = [];
+      for (let i = 0; i <= segA; i++) {
+        const a = (i / segA) * Math.PI * 2;
+        const px = Math.cos(a) * r, pz = Math.sin(a) * r;
+        row.push(mb.pushVert(px, y, pz, Math.cos(a) * 0.25, 0.96, Math.sin(a) * 0.25, i / segA, rf * 0.5, px, y, pz, 11, 0, 0));
+      }
+      cRows.push(row);
+    }
+    for (let j = 0; j < segR; j++) {
+      for (let i = 0; i < segA; i++) {
+        mb.pushQuad(cRows[j][i], cRows[j][i + 1], cRows[j + 1][i], cRows[j + 1][i + 1]);
+      }
+    }
+
+    return mb.upload(gl, prog);
+  }
+
   // ---------------------------------------------------------------------------
   // 5) Main Bouquet Factory
   // ---------------------------------------------------------------------------
@@ -883,7 +1255,6 @@
       colorTip: gl.getUniformLocation(prog, "uColorTip"),
     };
 
-    // Build reusable high-detail 3D meshes
     const meshes = {
       sunflower: buildSunflowerMesh(gl, prog),
       lily: buildStargazerLilyMesh(gl, prog),
@@ -892,14 +1263,15 @@
       cosmos: buildAccentBloomMesh(gl, prog, 5, 0.072, 0.044, 0.25),
       miniDaisy: buildAccentBloomMesh(gl, prog, 10, 0.064, 0.022, 0.45),
       yellowMum: buildAccentBloomMesh(gl, prog, 14, 0.076, 0.024, 0.65),
-      leaf: buildLeafMesh(gl, prog),
+      compoundLeaf: buildCompoundLeafMesh(gl, prog),
+      fillerSprig: buildFillerSprigMesh(gl, prog),
       burlap: buildBurlapWrapMesh(gl, prog),
       ginghamRibbon: buildRibbonBowMesh(gl, prog, 7),
       satinRibbon: buildRibbonBowMesh(gl, prog, 8),
       card: buildGreetingCardMesh(gl, prog),
     };
 
-    // 6 Clickable Hero Flowers (directly matching the uploaded bouquet photo!)
+    // 6 Clickable Hero Flowers
     const heroFlowers = [
       {
         id: "b0",
@@ -927,7 +1299,7 @@
         id: "b1",
         shortName: "Lili Merah Muda",
         mesh: meshes.lily,
-        pos: [-0.30, 0.28, 0.12],
+        pos: [-0.29, 0.28, 0.11],
         rot: [degToRad(-14), degToRad(-38), degToRad(22)],
         scale: 0.98,
         colors: [[0.78, 0.09, 0.38], [0.95, 0.38, 0.62], [0.99, 0.96, 0.98]],
@@ -949,7 +1321,7 @@
         id: "b2",
         shortName: "Lili Senja",
         mesh: meshes.lily,
-        pos: [0.33, 0.12, 0.16],
+        pos: [0.32, 0.12, 0.15],
         rot: [degToRad(4), degToRad(38), degToRad(-24)],
         scale: 0.96,
         colors: [[0.76, 0.08, 0.36], [0.94, 0.36, 0.60], [0.99, 0.96, 0.98]],
@@ -971,9 +1343,9 @@
         id: "b3",
         shortName: "Gerbera Putih",
         mesh: meshes.gerbera,
-        pos: [-0.14, 0.06, 0.28],
-        rot: [degToRad(10), degToRad(-16), degToRad(8)],
-        scale: 0.98,
+        pos: [-0.13, 0.09, 0.305],
+        rot: [degToRad(6), degToRad(-14), degToRad(8)],
+        scale: 0.96,
         colors: [[0.18, 0.12, 0.07], [0.95, 0.94, 0.92], [1.00, 0.99, 0.97]],
         glowColor: [0.94, 0.95, 0.98],
         hitRadius: 0.15,
@@ -993,8 +1365,8 @@
         id: "b4",
         shortName: "Mawar Merah",
         mesh: meshes.rose,
-        pos: [0.09, 0.06, 0.26],
-        rot: [degToRad(12), degToRad(10), degToRad(-6)],
+        pos: [0.09, 0.08, 0.275],
+        rot: [degToRad(10), degToRad(10), degToRad(-6)],
         scale: 0.96,
         colors: [[0.28, 0.02, 0.06], [0.64, 0.05, 0.13], [0.86, 0.14, 0.22]],
         glowColor: [0.90, 0.22, 0.30],
@@ -1015,7 +1387,7 @@
         id: "b5",
         shortName: "Mawar Persik",
         mesh: meshes.rose,
-        pos: [0.22, 0.33, 0.00],
+        pos: [0.21, 0.32, -0.01],
         rot: [degToRad(-16), degToRad(26), degToRad(-12)],
         scale: 0.88,
         colors: [[0.76, 0.44, 0.38], [0.95, 0.72, 0.64], [1.00, 0.88, 0.82]],
@@ -1039,54 +1411,100 @@
       hf.model = buildModelMatrix(hf.pos, hf.rot, hf.scale);
     });
 
-    // Colorful Companion & Filler Blossoms (resting cleanly above the burlap rim!)
+    // Colorful Companion & Filler Blossoms (17 blooms filling front, sides, and crown!)
     const fillerSpecs = [
-      // Crimson Gerbera right-center (prominent in photo!)
-      { mesh: meshes.gerbera, pos: [0.13, 0.21, 0.15], rot: [-6, 14, 5], scale: 0.84, colors: [[0.24, 0.03, 0.06], [0.78, 0.06, 0.15], [0.94, 0.16, 0.25]] },
-      // Soft pink rose tucked mid-left
-      { mesh: meshes.rose, pos: [-0.07, 0.15, 0.20], rot: [4, -12, 10], scale: 0.68, colors: [[0.62, 0.26, 0.38], [0.88, 0.54, 0.66], [0.98, 0.78, 0.84]] },
-      // Sunny yellow mums (left-center & right-mid)
-      { mesh: meshes.yellowMum, pos: [-0.14, 0.23, 0.16], rot: [-8, -18, 0], scale: 1.08, colors: [[0.78, 0.58, 0.08], [0.96, 0.86, 0.22], [1.00, 0.96, 0.56]] },
-      { mesh: meshes.yellowMum, pos: [0.34, 0.24, 0.05], rot: [-10, 42, -10], scale: 1.05, colors: [[0.78, 0.58, 0.08], [0.96, 0.86, 0.22], [1.00, 0.96, 0.56]] },
-      // Bright tangerine-orange mini daisies (far-left, lower-left, lower-right, upper-right)
-      { mesh: meshes.miniDaisy, pos: [-0.26, 0.16, 0.22], rot: [4, -36, 12], scale: 1.02, colors: [[0.62, 0.20, 0.04], [0.96, 0.44, 0.10], [1.00, 0.66, 0.24]] },
-      { mesh: meshes.miniDaisy, pos: [-0.36, 0.11, 0.14], rot: [8, -50, 20], scale: 0.95, colors: [[0.62, 0.20, 0.04], [0.96, 0.44, 0.10], [1.00, 0.66, 0.24]] },
-      { mesh: meshes.miniDaisy, pos: [0.22, 0.02, 0.26], rot: [16, 28, -14], scale: 0.95, colors: [[0.62, 0.20, 0.04], [0.96, 0.44, 0.10], [1.00, 0.66, 0.24]] },
-      { mesh: meshes.miniDaisy, pos: [0.36, 0.30, -0.02], rot: [-16, 48, -18], scale: 0.90, colors: [[0.62, 0.20, 0.04], [0.96, 0.44, 0.10], [1.00, 0.66, 0.24]] },
-      // Soft pink cosmos blossoms (center, top, right, lower-center)
-      { mesh: meshes.cosmos, pos: [0.07, 0.24, 0.23], rot: [0, 8, 12], scale: 0.92, colors: [[0.82, 0.30, 0.50], [0.98, 0.62, 0.76], [1.00, 0.82, 0.89]] },
-      { mesh: meshes.cosmos, pos: [0.18, 0.16, 0.24], rot: [8, 22, -8], scale: 0.88, colors: [[0.78, 0.12, 0.38], [0.95, 0.26, 0.52], [1.00, 0.58, 0.74]] },
-      { mesh: meshes.cosmos, pos: [0.01, -0.01, 0.30], rot: [18, 4, 15], scale: 0.90, colors: [[0.82, 0.30, 0.50], [0.98, 0.62, 0.76], [1.00, 0.82, 0.89]] },
-      { mesh: meshes.cosmos, pos: [0.07, 0.48, -0.04], rot: [-26, 8, 0], scale: 0.86, colors: [[0.82, 0.30, 0.50], [0.98, 0.62, 0.76], [1.00, 0.82, 0.89]] },
-      { mesh: meshes.cosmos, pos: [0.34, 0.38, -0.06], rot: [-24, 38, -12], scale: 0.86, colors: [[0.82, 0.30, 0.50], [0.98, 0.62, 0.76], [1.00, 0.82, 0.89]] },
-      { mesh: meshes.cosmos, pos: [-0.26, 0.04, 0.22], rot: [14, -34, 14], scale: 0.88, colors: [[0.78, 0.22, 0.45], [0.94, 0.48, 0.68], [1.00, 0.72, 0.82]] },
+      { mesh: meshes.gerbera, pos: [0.13, 0.21, 0.14], rot: [-6, 14, 5], scale: 0.84, colors: [[0.24, 0.03, 0.06], [0.78, 0.06, 0.15], [0.94, 0.16, 0.25]] },
+      { mesh: meshes.rose, pos: [-0.07, 0.16, 0.19], rot: [4, -12, 10], scale: 0.68, colors: [[0.62, 0.26, 0.38], [0.88, 0.54, 0.66], [0.98, 0.78, 0.84]] },
+      { mesh: meshes.rose, pos: [-0.18, 0.34, -0.04], rot: [-18, -28, 12], scale: 0.76, colors: [[0.72, 0.38, 0.44], [0.94, 0.68, 0.74], [1.00, 0.86, 0.90]] },
+      { mesh: meshes.yellowMum, pos: [-0.14, 0.23, 0.15], rot: [-8, -18, 0], scale: 1.08, colors: [[0.78, 0.58, 0.08], [0.96, 0.86, 0.22], [1.00, 0.96, 0.56]] },
+      { mesh: meshes.yellowMum, pos: [0.32, 0.23, 0.05], rot: [-10, 42, -10], scale: 1.05, colors: [[0.78, 0.58, 0.08], [0.96, 0.86, 0.22], [1.00, 0.96, 0.56]] },
+      { mesh: meshes.miniDaisy, pos: [-0.25, 0.16, 0.21], rot: [4, -36, 12], scale: 1.02, colors: [[0.62, 0.20, 0.04], [0.96, 0.44, 0.10], [1.00, 0.66, 0.24]] },
+      { mesh: meshes.miniDaisy, pos: [-0.34, 0.11, 0.13], rot: [8, -50, 20], scale: 0.95, colors: [[0.62, 0.20, 0.04], [0.96, 0.44, 0.10], [1.00, 0.66, 0.24]] },
+      { mesh: meshes.miniDaisy, pos: [0.21, 0.03, 0.25], rot: [16, 28, -14], scale: 0.95, colors: [[0.62, 0.20, 0.04], [0.96, 0.44, 0.10], [1.00, 0.66, 0.24]] },
+      { mesh: meshes.miniDaisy, pos: [0.33, 0.29, -0.02], rot: [-16, 48, -18], scale: 0.90, colors: [[0.62, 0.20, 0.04], [0.96, 0.44, 0.10], [1.00, 0.66, 0.24]] },
+      { mesh: meshes.cosmos, pos: [0.07, 0.24, 0.22], rot: [0, 8, 12], scale: 0.92, colors: [[0.82, 0.30, 0.50], [0.98, 0.62, 0.76], [1.00, 0.82, 0.89]] },
+      { mesh: meshes.cosmos, pos: [0.18, 0.16, 0.23], rot: [8, 22, -8], scale: 0.88, colors: [[0.78, 0.12, 0.38], [0.95, 0.26, 0.52], [1.00, 0.58, 0.74]] },
+      { mesh: meshes.cosmos, pos: [0.00, 0.01, 0.29], rot: [18, 4, 15], scale: 0.90, colors: [[0.82, 0.30, 0.50], [0.98, 0.62, 0.76], [1.00, 0.82, 0.89]] },
+      { mesh: meshes.cosmos, pos: [0.06, 0.47, -0.06], rot: [-26, 8, 0], scale: 0.86, colors: [[0.82, 0.30, 0.50], [0.98, 0.62, 0.76], [1.00, 0.82, 0.89]] },
+      { mesh: meshes.cosmos, pos: [0.31, 0.37, -0.06], rot: [-24, 38, -12], scale: 0.86, colors: [[0.82, 0.30, 0.50], [0.98, 0.62, 0.76], [1.00, 0.82, 0.89]] },
+      { mesh: meshes.cosmos, pos: [-0.25, 0.05, 0.21], rot: [14, -34, 14], scale: 0.88, colors: [[0.78, 0.22, 0.45], [0.94, 0.48, 0.68], [1.00, 0.72, 0.82]] },
+      // Inner top-back blossoms nestled comfortably in front of the hooded burlap peak
+      { mesh: meshes.rose, pos: [-0.11, 0.24, -0.11], rot: [-38, -150, 0], scale: 0.78, colors: [[0.62, 0.26, 0.38], [0.92, 0.58, 0.68], [1.00, 0.80, 0.86]] },
+      { mesh: meshes.gerbera, pos: [0.12, 0.22, -0.12], rot: [-36, 150, 0], scale: 0.78, colors: [[0.20, 0.12, 0.06], [0.98, 0.78, 0.16], [1.00, 0.90, 0.36]] },
     ].map((f, idx) => ({
       ...f,
       seed: 10.0 + idx * 1.37,
       model: buildModelMatrix(f.pos, [degToRad(f.rot[0]), degToRad(f.rot[1]), degToRad(f.rot[2])], f.scale),
     }));
 
-    // Lush Green Foliage Collar Leaves framing the outer perimeter (never blocking the sunflower or piercing back burlap!)
-    const leafSpecs = [];
-    const leafAngles = [-0.95, -0.68, -0.40, 0.42, 0.72, 0.98, 1.32, 1.72, 2.08, 2.42, 2.75, -1.35];
-    leafAngles.forEach((a, i) => {
-      const rad = 0.22 + (i % 3) * 0.04;
-      const lx = Math.sin(a) * rad * 1.35;
-      const lz = Math.cos(a) * rad * 0.62 + 0.04;
-      const ly = 0.06 + (i % 3) * 0.07;
-      const yaw = a;
-      const pitch = 0.48 + (i % 2) * 0.24; // tilt outward away from center
-      leafSpecs.push({
-        model: buildModelMatrix([lx, ly, lz], [pitch, yaw, (i % 2 ? 0.25 : -0.25)], 0.78 + (i % 3) * 0.12),
-        colors: i % 3 === 0
-          ? [[0.14, 0.28, 0.10], [0.34, 0.54, 0.18], [0.64, 0.78, 0.28]]
-          : [[0.08, 0.20, 0.08], [0.18, 0.38, 0.14], [0.36, 0.54, 0.22]],
-        seed: 30 + i * 0.9,
-      });
-    });
+    // Lush Multi-Layered Compound Foliage Branches (24 compound 3-leaflet clusters = 72 sculpted 3D leaves!)
+    // Placed both around the collar rim AND nestled deep inside the bouquet dome between flowers!
+    const DARK_LEAF  = [[0.07, 0.19, 0.07], [0.16, 0.36, 0.13], [0.34, 0.54, 0.22]];
+    const FRESH_LEAF = [[0.10, 0.24, 0.09], [0.22, 0.44, 0.16], [0.46, 0.66, 0.26]];
+    const SAGE_LEAF  = [[0.11, 0.24, 0.14], [0.24, 0.43, 0.25], [0.45, 0.62, 0.40]];
+
+    const foliagePlacements = [
+      // Front & Lower Collar Leaves peeking gracefully under Gerbera, Red Rose, and Orange Daisies (just like the photo!)
+      { pos: [-0.24, -0.01, 0.23], rot: [62, -32, 16],  scale: 0.92, colors: FRESH_LEAF },
+      { pos: [-0.05, -0.02, 0.27], rot: [68,  -4, -8],  scale: 0.86, colors: DARK_LEAF },
+      { pos: [ 0.17, -0.01, 0.24], rot: [64,  26, -14], scale: 0.88, colors: FRESH_LEAF },
+      { pos: [-0.32,  0.08, 0.16], rot: [56, -58, 22],  scale: 0.95, colors: DARK_LEAF },
+      { pos: [ 0.31,  0.06, 0.16], rot: [56,  58, -20], scale: 0.92, colors: DARK_LEAF },
+      // Left & Right Wings framing the two Stargazer Lilies
+      { pos: [-0.34,  0.22, 0.04], rot: [42, -78, 18],  scale: 0.98, colors: FRESH_LEAF },
+      { pos: [-0.27,  0.34,-0.04], rot: [26, -54, 12],  scale: 0.92, colors: SAGE_LEAF },
+      { pos: [ 0.34,  0.20, 0.03], rot: [42,  76, -18], scale: 0.95, colors: FRESH_LEAF },
+      { pos: [ 0.29,  0.34,-0.05], rot: [26,  48, -14], scale: 0.90, colors: SAGE_LEAF },
+      // Upper Crown Leaves flanking the Sunflower & Greeting Card
+      { pos: [-0.14,  0.42,-0.08], rot: [12, -22, 10],  scale: 0.90, colors: FRESH_LEAF },
+      { pos: [ 0.13,  0.43,-0.08], rot: [12,  18, -10], scale: 0.88, colors: SAGE_LEAF },
+      // Mid-Bouquet Interior Leaves tucked directly between the Hero Flowers!
+      { pos: [-0.14,  0.17, 0.18], rot: [28, -22, 15],  scale: 0.86, colors: DARK_LEAF },
+      { pos: [ 0.02,  0.16, 0.20], rot: [26,   5, -10], scale: 0.88, colors: FRESH_LEAF },
+      { pos: [ 0.19,  0.17, 0.17], rot: [30,  28, -14], scale: 0.85, colors: DARK_LEAF },
+      { pos: [-0.11,  0.28, 0.08], rot: [14, -18, 22],  scale: 0.84, colors: SAGE_LEAF },
+      { pos: [ 0.12,  0.28, 0.08], rot: [14,  20, -18], scale: 0.84, colors: FRESH_LEAF },
+      // Deep Inner Throat Foliage Ring (completely fills the space between the flower stems and the burlap cone walls!)
+      { pos: [-0.18,  0.04, 0.04], rot: [44, -85, 0],   scale: 0.96, colors: DARK_LEAF },
+      { pos: [ 0.18,  0.04, 0.04], rot: [44,  85, 0],   scale: 0.96, colors: DARK_LEAF },
+      { pos: [-0.15,  0.10,-0.10], rot: [38,-132, 0],   scale: 0.94, colors: DARK_LEAF },
+      { pos: [ 0.15,  0.10,-0.10], rot: [38, 132, 0],   scale: 0.94, colors: DARK_LEAF },
+      { pos: [ 0.00,  0.12,-0.14], rot: [35, 180, 0],   scale: 0.96, colors: FRESH_LEAF },
+      { pos: [ 0.00,  0.02, 0.11], rot: [48,   0, 0],   scale: 0.94, colors: DARK_LEAF },
+      { pos: [-0.09,  0.06,-0.02], rot: [22, -60, 0],   scale: 0.92, colors: FRESH_LEAF },
+      { pos: [ 0.09,  0.06,-0.02], rot: [22,  60, 0],   scale: 0.92, colors: FRESH_LEAF },
+    ].map((lf, i) => ({
+      ...lf,
+      seed: 30 + i * 0.91,
+      model: buildModelMatrix(lf.pos, [degToRad(lf.rot[0]), degToRad(lf.rot[1]), degToRad(lf.rot[2])], lf.scale),
+    }));
+
+    // 12 Branched Chartreuse / Lime-Gold Filler Sprigs peeking out cheerfully across the bouquet (matching the photo!)
+    const sprigSpecs = [
+      { pos: [-0.39, 0.27, 0.08], rot: [22, -62, 28],  scale: 1.05 }, // far-left beside pink lily
+      { pos: [-0.21, 0.21, 0.21], rot: [24, -26, 12],  scale: 0.95 }, // between left lily & yellow mum
+      { pos: [ 0.03, 0.17, 0.25], rot: [26,   4, -6],  scale: 1.02 }, // prominent center cluster beside red gerbera!
+      { pos: [ 0.14, 0.12, 0.26], rot: [32,  18, -12], scale: 0.92 }, // between red gerbera & red rose
+      { pos: [-0.04,-0.01, 0.30], rot: [48,  -6, 10],  scale: 0.90 }, // lower-front between white gerbera & red rose
+      { pos: [ 0.22,-0.01, 0.26], rot: [46,  32, -16], scale: 0.92 }, // lower-right beside orange daisy
+      { pos: [-0.33, 0.05, 0.18], rot: [46, -48, 22],  scale: 0.92 }, // lower-left beside orange daisy
+      { pos: [ 0.37, 0.33,-0.02], rot: [16,  52, -24], scale: 1.04 }, // upper-right sprig beside orange daisies
+      { pos: [ 0.08, 0.46,-0.04], rot: [ 6,  10, -8],  scale: 0.94 }, // top crown above sunflower
+      { pos: [-0.15, 0.43,-0.05], rot: [ 8, -22, 14],  scale: 0.92 }, // top-left crown
+      { pos: [-0.20, 0.18,-0.12], rot: [34,-138, 0],   scale: 0.95 }, // back-left shoulder
+      { pos: [ 0.20, 0.18,-0.12], rot: [34, 138, 0],   scale: 0.95 }, // back-right shoulder
+    ].map((sp, i) => ({
+      ...sp,
+      seed: 60 + i * 1.13,
+      model: buildModelMatrix(sp.pos, [degToRad(sp.rot[0]), degToRad(sp.rot[1]), degToRad(sp.rot[2])], sp.scale),
+    }));
+
+    // Build unified 3D Stem Bundle connecting ALL 23 flowers + ALL 24 foliage branches through the waist!
+    const allFlowersForStems = [...heroFlowers, ...fillerSpecs];
+    const stemBundleMesh = buildStemBundleMesh(gl, prog, allFlowersForStems, foliagePlacements);
 
     const identityModel = buildModelMatrix([0, 0, 0], [0, 0, 0], 1);
-    const cardModel = buildModelMatrix([0.22, 0.34, -0.14], [degToRad(-12), degToRad(-16), degToRad(-10)], 1.0);
+    const cardModel = buildModelMatrix([0.20, 0.33, -0.11], [degToRad(-10), degToRad(-18), degToRad(-10)], 1.0);
 
     function drawMesh(mesh, model, bloom, seed, hover, colors) {
       gl.uniformMatrix4fv(U.model, false, model);
@@ -1109,7 +1527,7 @@
         gl.depthFunc(gl.LEQUAL);
         gl.depthMask(true);
         gl.disable(gl.BLEND);
-        gl.disable(gl.CULL_FACE); // double-sided petals & burlap wrap
+        gl.disable(gl.CULL_FACE);
 
         gl.useProgram(prog);
         gl.uniformMatrix4fv(U.viewProj, false, vp);
@@ -1120,17 +1538,20 @@
         gl.uniform1f(U.warmPulse, warmPulse);
         gl.uniform1f(U.scanWave, scanWave);
 
-        // 1) Woven Burlap Cone Wrap & Back Peak
+        // 1) Seamless Double-Wrapped Florist Burlap Cone
         drawMesh(meshes.burlap, identityModel, 1.0, 0.0, 0.0, [
           [0.44, 0.37, 0.28], [0.64, 0.56, 0.44], [0.78, 0.70, 0.56],
         ]);
 
-        // 2) Tucked Cream Greeting Card
+        // 2) Solid 3D Gathered Stem Bundle + Inner Throat Botanical Cushion
+        drawMesh(stemBundleMesh, identityModel, 1.0, 0.0, 0.0, DARK_LEAF);
+
+        // 3) Tucked Cream Greeting Card
         drawMesh(meshes.card, cardModel, 1.0, 0.0, 0.0, [
           [0.82, 0.79, 0.74], [0.90, 0.87, 0.83], [0.96, 0.94, 0.90],
         ]);
 
-        // 3) Gingham Checkered Ribbon & Champagne Satin Ribbon Bow + Tails
+        // 4) Gingham Checkered Ribbon & Champagne Satin Ribbon Bow + Tails
         drawMesh(meshes.ginghamRibbon, identityModel, 1.0, 0.0, 0.0, [
           [0.34, 0.23, 0.16], [0.62, 0.49, 0.39], [0.92, 0.86, 0.78],
         ]);
@@ -1138,17 +1559,22 @@
           [0.64, 0.56, 0.44], [0.78, 0.70, 0.57], [0.90, 0.83, 0.70],
         ]);
 
-        // 4) Green Foliage Leaves & Filler Sprigs
-        for (const lf of leafSpecs) {
-          drawMesh(meshes.leaf, lf.model, 1.0, lf.seed, 0.0, lf.colors);
+        // 5) 24 Compound 3-Leaflet Botanical Foliage Clusters (72 3D serrated veined leaves!)
+        for (const lf of foliagePlacements) {
+          drawMesh(meshes.compoundLeaf, lf.model, 1.0, lf.seed, 0.0, lf.colors);
         }
 
-        // 5) 6 Clickable Hero Flowers (individually animated!)
+        // 6) 12 Branched Chartreuse / Lime-Gold Filler Sprigs
+        for (const sp of sprigSpecs) {
+          drawMesh(meshes.fillerSprig, sp.model, 1.0, sp.seed, 0.0, FRESH_LEAF);
+        }
+
+        // 7) 6 Clickable Hero Flowers (each with 3D green calyx cup + staggered blooming petals!)
         for (const hf of heroFlowers) {
           drawMesh(hf.mesh, hf.model, hf.bloom, hf.seed, hf.hoverPulse, hf.colors);
         }
 
-        // 6) Lush Companion & Filler Blooms
+        // 8) 17 Companion & Filler Blooms
         for (const fl of fillerSpecs) {
           drawMesh(fl.mesh, fl.model, globalBloom, fl.seed, 0.0, fl.colors);
         }
