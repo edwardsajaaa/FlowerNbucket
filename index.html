@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Mekar 3D — Bunga Hologram &amp; Cahaya Malam</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="flowerCanvas" aria-label="Bunga 3D Hologram interaktif yang membuka kelopaknya"></canvas>
+
+  <!-- Top-left poetic header & custom dedication -->
+  <header id="heroTitle" class="hero-title">
+    <div class="title-badge">
+      <span class="badge-dot"></span>
+      <span id="modeBadgeText">Hologram 3D · Interaktif</span>
+    </div>
+    <h1>Mekar</h1>
+    <p id="dedicationSubtitle" class="dedication-sub">
+      Kelopak cahaya yang mekar perlahan — menyimpan hangat di tengah malam
+    </p>
+    <p class="gesture-hint">
+      Geser: Putar 3D &nbsp;·&nbsp; Klik Bunga: Bisikan Pesan &nbsp;·&nbsp; Tahan: Detak Hangat
+    </p>
+  </header>
+
+  <!-- Top-right quick actions (3D Reset & Custom Love Note) -->
+  <div id="topActions" class="top-actions">
+    <button id="btnAutoOrbit" class="pill-btn active" type="button" title="Putar 3D otomatis lembut">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <ellipse cx="12" cy="12" rx="10" ry="4.5" />
+        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+      </svg>
+      <span>Orbit 3D</span>
+    </button>
+    <button id="btnDedicate" class="pill-btn rose-pill" type="button" title="Tulis pesan romantis khusus">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+      </svg>
+      <span>Titip Pesan</span>
+    </button>
+  </div>
+
+  <!-- Floating Romantic Whisper Card (appears when clicking any flower) -->
+  <aside id="whisperCard" class="whisper-card hidden" aria-live="polite">
+    <button id="btnCloseWhisper" class="whisper-close" type="button" aria-label="Tutup pesan">&times;</button>
+    <div class="whisper-tag">
+      <span class="whisper-heart">✦</span>
+      <span id="whisperTitle">Kelopak Ketiga · Jantung Musim Dingin</span>
+    </div>
+    <blockquote id="whisperQuote">
+      “Seperti bunga es yang menyimpan hangat merah muda di jantungnya—begitu pula hatiku menyimpanmu.”
+    </blockquote>
+    <div class="whisper-footer">
+      <span id="whisperRecipient" class="whisper-recipient">Untukmu</span>
+      <button id="btnToggleSingle" class="whisper-action" type="button">Kuncupkan Kelopak Ini</button>
+    </div>
+  </aside>
+
+  <!-- Custom Dedication Banner (if user sets a custom recipient/message) -->
+  <div id="customCard" class="custom-dedication hidden">
+    <div class="custom-to" id="customToDisplay">Untuk Seseorang Spesial</div>
+    <div class="custom-msg" id="customMsgDisplay"></div>
+  </div>
+
+  <!-- Custom Love Note Modal -->
+  <div id="dedicateModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalHeading">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modalHeading">Titipkan Pesan di Kelopak Cahaya</h2>
+        <button id="btnCloseModal" class="whisper-close" type="button" aria-label="Tutup">&times;</button>
+      </div>
+      <p class="modal-desc">
+        Buat bunga hologram 3D ini menjadi hadiah kecil yang personal. Pesanmu akan tersimpan dan tampil lembut bersama mekarnya kelopak.
+      </p>
+      <label class="field-label" for="inputRecipient">Untuk siapa</label>
+      <input id="inputRecipient" class="field-input" type="text" maxlength="48" placeholder="Misal: Untuk Nadya, dengan hangat" />
+
+      <label class="field-label" for="inputMessage">Bisikan pesan romantis</label>
+      <textarea id="inputMessage" class="field-input field-textarea" rows="3" maxlength="180" placeholder="Misal: Di antara dinginnya malam, kamu selalu jadi alasan hatiku mekar kembali..."></textarea>
+
+      <div class="modal-actions">
+        <button id="btnResetDedicate" class="btn-ghost" type="button">Hapus</button>
+        <div class="modal-actions-right">
+          <button id="btnCopyLink" class="btn-ghost" type="button">Salin Link Hadiah</button>
+          <button id="btnSaveDedicate" class="btn-primary" type="button">Simpan &amp; Mekarkan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hover flower tooltip pill -->
+  <div id="flowerTooltip" class="flower-tooltip hidden" aria-hidden="true">
+    <span class="tooltip-dot"></span>
+    <span id="tooltipText">Sentuh untuk membuka bisikan</span>
+  </div>
+
+  <!-- Minimal floating control dock -->
+  <nav id="controlDock" class="control-dock" aria-label="Kontrol animasi bunga 3D">
+    <button id="btnReplay" class="dock-btn" type="button" title="Ulangi mekar dari kuncup (R)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+        <path d="M3 3v5h5" />
+      </svg>
+      <span>Ulangi</span>
+    </button>
+
+    <button id="btnToggle" class="dock-btn" type="button" title="Tutup / Mekar semua (Spasi)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 22V12" />
+        <path d="M12 12C12 7 8 4 3 4c0 5 3 8 9 8Z" />
+        <path d="M12 12c0-5 4-8 9-8 0 5-3 8-9 8Z" />
+      </svg>
+      <span id="labelToggle">Tutup</span>
+    </button>
+
+    <div class="dock-divider" aria-hidden="true"></div>
+
+    <!-- 3D Visual Mode Switcher: Hologram / Kubah 3D / Alami -->
+    <div class="mode-group" role="group" aria-label="Mode Visual 3D">
+      <button class="mode-btn active" data-mode="hologram" type="button" title="Proyeksi Hologram 3D &amp; Sinar Prisma">
+        Hologram
+      </button>
+      <button class="mode-btn" data-mode="dome" type="button" title="Kubah Kaca Kristal Abadi 3D">
+        Kubah 3D
+      </button>
+      <button class="mode-btn" data-mode="natural" type="button" title="Cahaya Bulan Romantis 3D">
+        Alami
+      </button>
+    </div>
+
+    <div class="dock-divider" aria-hidden="true"></div>
+
+    <label class="slider-wrap" title="Geser proses mekar kelopak">
+      <span class="sr-only">Tingkat mekar</span>
+      <input id="bloomSlider" type="range" min="0" max="1000" value="0" />
+      <span id="bloomPct" class="bloom-pct">0%</span>
+    </label>
+
+    <div class="dock-divider" aria-hidden="true"></div>
+
+    <button id="btnAudio" class="dock-btn audio-btn" type="button" title="Musik Kotak Musik Romantis (M)" aria-pressed="false">
+      <svg id="iconAudioOff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 18V5l12-2v13" />
+        <circle cx="6" cy="18" r="3" />
+        <circle cx="18" cy="16" r="3" />
+        <line x1="2" y1="2" x2="22" y2="22" />
+      </svg>
+      <svg id="iconAudioOn" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 18V5l12-2v13" />
+        <circle cx="6" cy="18" r="3" />
+        <circle cx="18" cy="16" r="3" />
+      </svg>
+      <span id="labelAudio">Musik</span>
+    </button>
+  </nav>
+
+  <!-- WebGL fallback message -->
+  <div id="fallback" class="fallback hidden">
+    <p>Browser ini belum mendukung WebGL2. Silakan buka dengan Chrome, Edge, atau Firefox terbaru.</p>
+  </div>
+
+  <!-- Embedded flower layer assets (works 100% offline, even via file://) -->
+  <script src="flower_data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
